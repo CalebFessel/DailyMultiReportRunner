@@ -54,14 +54,17 @@ from samsara_workorders_api import (
 
 # Load .env from next to this script first, then from the current directory (first value wins).
 _ENV_FILES = [Path(__file__).resolve().with_name(".env"), Path.cwd() / ".env"]
+_ENV_LOADED: list = []
+_DOTENV_MISSING = False
 try:
     from dotenv import load_dotenv
 
     for _env in _ENV_FILES:
         if _env.is_file():
             load_dotenv(_env)
+            _ENV_LOADED.append(str(_env))
 except ImportError:
-    pass
+    _DOTENV_MISSING = True
 
 logging.basicConfig(
     level=logging.INFO,
@@ -1244,6 +1247,12 @@ def main(argv: Optional[List[str]] = None) -> int:
     Path(OUTPUT_DIR).mkdir(parents=True, exist_ok=True)
     log_path = setup_logging(OUTPUT_DIR, run_date_str)
     logging.info("=== TraumaSoft -> Samsara Work Order Sync started ===")
+    if _DOTENV_MISSING:
+        logging.warning("python-dotenv is not installed, so .env files are NOT read; run: pip install python-dotenv")
+    elif _ENV_LOADED:
+        logging.info(".env loaded from: %s", ", ".join(_ENV_LOADED))
+    else:
+        logging.warning("No .env file found at %s", [str(p) for p in _ENV_FILES])
     logging.info("DB=%s | TEST_MODE=%s | DRY_RUN=%s | LEDGER=%s",
                  f"mysql:{TS_DB_HOST}/{TS_DB_NAME}" if TS_DB_HOST else f"dsn:{DB_DSN}", TEST_MODE, args.dry_run,
                  f"sqlite:{LEDGER_SQLITE}" if LEDGER_SQLITE else (f"sql:{LEDGER_DSN}/{LEDGER_TABLE}" if LEDGER_DSN else LEDGER_FILE))

@@ -440,3 +440,12 @@ Samsara limits work order writes to 100/min; the client throttles itself and ret
 ```bash
 python -m unittest discover -s tests -v
 ```
+
+---
+
+## Samsara Function: Vehicle Status Change
+
+`samsara_functions/vehicle_status_change/` holds the Samsara Function that mirrors TraumaSoft vehicle status into
+Samsara (previously only in the Samsara Functions editor). It now has an `AssetStatus` write mode built on the
+beta `GET /maintenance/asset-statuses` endpoint, plus a read-only drift report in the existing modes. See its
+README for the rollout steps.

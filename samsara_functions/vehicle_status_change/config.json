@@ -1,0 +1,132 @@
+{
+  "traumasoft": {
+    "baseUrl": "https://lynxems.traumasoft.com",
+    "apiBasePath": "/api",
+    "vehiclesEndpoint": "/ThirdParty/Data/Fleet/Vehicles",
+    "customStatusEndpoint": "/ThirdParty/Data/Fleet/CustomStatus",
+    "hmacVariant": "default",
+    "pageSize": 100,
+    "requestFields": "id,name,vehicle_status,vin,disabled,deleted",
+    "includeDisabled": true,
+    "responseArrayPath": "rows",
+    "fields": {
+      "vin": "vin",
+      "unit": "name",
+      "status": "vehicle_status"
+    },
+    "outOfServiceValues": [
+      "Out of Service",
+      "Out of Service - Collision",
+      "Waiting for Inspection"
+    ],
+    "inServiceValues": [
+      "In Service",
+      "Reserve",
+      "Shop Complete",
+      "New - Waiting for Delivery",
+      "Retired",
+      "Disposed",
+      "For Sale"
+    ],
+    "unknownStatusPolicy": "treatAsInService",
+    "treatDisabledAsOutOfService": true,
+    "vehicleNameAliases": {},
+    "excludeNamePattern": "\\btest\\b|^delete\\b|\\bdelete\\s*-"
+  },
+  "samsara": {
+    "writeMode": "Attribute",
+    "tagName": "Out of Service",
+    "inServiceTagName": "In Service (TraumaSoft)",
+    "createTagIfMissing": true,
+    "attributeName": "Asset Status",
+    "attributeId": "71460142-4a48-5959-a73a-07b725f4c0ee",
+    "attributeValueOutOfService": "Out of Service",
+    "attributeValueInService": "Active",
+    "notesPrefix": "[OOS]",
+    "assetStatus": {
+      "_comment": "Used by writeMode 'AssetStatus' (and for the read-only drift report in other modes). Reads GET /maintenance/asset-statuses (beta, Read Assets scope). The update call is configurable until Samsara's beta update endpoint shape is confirmed.",
+      "listPath": "/maintenance/asset-statuses",
+      "reportDrift": true,
+      "outOfServiceStatusName": "Out of Service",
+      "inServiceStatusName": "Active",
+      "outOfServiceStatusUuid": "",
+      "inServiceStatusUuid": "",
+      "managedStatusNames": [
+        "Active",
+        "Out of Service"
+      ],
+      "respectManualChangesHours": 0,
+      "comment": "Synced from TraumaSoft (status: {traumasoftStatus})",
+      "update": {
+        "method": "PATCH",
+        "path": "/maintenance/asset-statuses",
+        "body": {
+          "assetId": "{assetId}",
+          "statusUuid": "{statusUuid}",
+          "comment": "{comment}"
+        }
+      }
+    },
+    "attributeManagedValues": [
+      "Active",
+      "Out of Service"
+    ]
+  },
+  "sync": {
+    "matchKey": "vin",
+    "normalizeVin": true,
+    "requireVin": true,
+    "maxUnmatchedBeforeAbort": 40,
+    "maxOosPercentBeforeAbort": 60,
+    "requestTimeoutSeconds": 60,
+    "maxRetries": 4,
+    "retryBaseDelayMs": 1000,
+    "throttleMsBetweenWrites": 250
+  },
+  "logging": {
+    "directory": "logs",
+    "retainDays": 30,
+    "level": "Info"
+  },
+  "truckCheck": {
+    "enabled": true,
+    "scope": {
+      "enabled": true,
+      "matchMode": "any",
+      "costCentres": [
+        "Cincinnati"
+      ],
+      "samsaraVehicleTags": [],
+      "shiftNameContains": []
+    },
+    "leadTime": {
+      "enabled": true,
+      "hoursAhead": 3,
+      "hoursLookback": 2
+    },
+    "templatesByVehicleType": {
+      "A": {
+        "default": "Truck Check",
+        "OH": "Truck Check - Ohio"
+      },
+      "M": {
+        "default": "Secure Car Vehicle Check",
+        "OH": "Secure Car Truck Check - Ohio"
+      },
+      "WC": {
+        "default": "Wheelchair Van Check",
+        "OH": "Wheelchair Vehicle Check - Ohio"
+      }
+    },
+    "dueMinutesAfterShiftStart": 60,
+    "prefillVehicle": true,
+    "timezone": "America/New_York",
+    "fallbackUtcOffsetHours": -4,
+    "maxCreatesPerRun": 250,
+    "shiftClusterHours": 6,
+    "cancellation": {
+      "enabled": true,
+      "maxArchivesPerRun": 10
+    }
+  }
+}

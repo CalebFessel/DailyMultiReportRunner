@@ -20,9 +20,12 @@ SELECT * FROM cad_lost_call_status;
 
 
 /* 3. How calls end, last 12 months: one row per combination of
-      lost_call_status, last_status_id, canceled_type and deleted. */
+      lost_call_status, trip_status (named from query 1), last_status_id,
+      canceled_type and deleted. */
 SELECT
     rev.lost_call_status,
+    rev.trip_status,
+    ts.name AS trip_status_name,
     rev.last_status_id,
     rev.canceled_type,
     rev.deleted,
@@ -35,11 +38,14 @@ FROM cad_trip_legs leg
 JOIN cad_trip_legs_rev rev
     ON rev.leg_id = leg.id
    AND rev.rev = leg.rev
+LEFT JOIN cad_trip_status ts
+    ON ts.id = rev.trip_status
 WHERE rev.pickup_time >= CURDATE() - INTERVAL 12 MONTH
   AND rev.pickup_time <  CURDATE() + INTERVAL 1 DAY
-GROUP BY rev.lost_call_status, rev.last_status_id, rev.canceled_type, rev.deleted
+GROUP BY rev.lost_call_status, rev.trip_status, ts.name,
+         rev.last_status_id, rev.canceled_type, rev.deleted
 ORDER BY legs DESC
-LIMIT 60;
+LIMIT 80;
 
 
 /* 4. Cancel reasons with how often each was used in the last 12 months.

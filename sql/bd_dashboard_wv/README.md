@@ -6,6 +6,7 @@ MySQL queries for the BD dashboard, run against the Lynx TraumaSoft database. Ea
 |---|---|---|
 | `00_schema_discovery.sql` | Round 1 read-only schema checks (done) | n/a |
 | `00b_schema_discovery_round2.sql` | Round 2 read-only checks: how turndowns, BD Denied and divisions are recorded | n/a |
+| `00c_schema_discovery_round3_portal.sql` | Round 3 read-only checks: where request-portal (BD) requests and denials are stored | n/a |
 | `01_call_turndown_detail.sql` | Call turndown detail (Turndown + BD Denied) | one row per trip leg |
 | `02_turndowns_by_division_facility.sql` | Turndowns by division and facility, split WC / ALS / BLS | division × facility |
 | `03_turndown_reasons.sql` | Turndown and BD Denied reasons, split WC / ALS / BLS | division × outcome × reason |
@@ -23,7 +24,8 @@ The queries need **MySQL 8.0+** because they use CTEs, and `03` also uses a wind
 | **WV only** | Pickup state (`pu_state`) is `WV`. You can also list WV cost center ids in `wv_cost_center_ids` so that WV-division calls picking up across the state line are included. |
 | **Completed** | `trip_status` is 4 Complete, 5 Validated, 6 Billed, 7 Closed or 8 No Bill (`cad_trip_status`). |
 | **Turndown** | A lost call: `lost_call_status` 1–4 (`cad_lost_call_status`), unless that id is listed as BD Denied. Every lost call has trip status -1 Cancelled. Ordinary cancellations (no `lost_call_status`) are not counted. |
-| **BD Denied** | `lost_call_status` in `bd_denied_lost_call_statuses`, or a reason matching `%BD%DENIED%` on a call that wasn't completed. |
+| **BD call** | A trip that a facility requested through the TraumaSoft request portal. |
+| **BD Denied** | A portal (BD) request that was denied. Where these are stored is still being confirmed (round 3); a denied request may never become a dispatched trip. For now the queries flag `lost_call_status` ids listed in `bd_denied_lost_call_statuses`, or a reason matching `%BD%DENIED%`, as a placeholder. |
 | **Reason** | The `cad_trip_cancel_reason` text for `canceled_reason_id`. If there isn't one, the free-text `canceled_reason` is used. |
 | **Lost calls / lost %** | Turndown + BD Denied, as a share of all requests (completed + lost). |
 | **Capture %** | Completed as a share of all requests. |
@@ -39,6 +41,6 @@ Round 1 confirmed the facility, state, reason and call-type columns. Round 2, qu
 
 | Setting | Why | Round 2 query |
 |---|---|---|
-| `bd_denied_lost_call_statuses` | Which of lost-call status 1–4 means BD Denied. Until it's set, all four count as Turndown | 2, 4 |
+| BD Denied source | Denied portal requests may live in a portal table (`ibd_trips_requested`, `bd_trip_legs`, `tpi_trip_updates`, …) rather than as dispatched trips. Until this is confirmed, all lost calls count as Turndown | Round 3: 1–5 |
 | Division source | Only ~10% of lost calls have a unit and ~5% have a schedule, so most turndowns show "No Division Assigned" | 6, 7 |
 | `wv_cost_center_ids` | Which cost centers are WV | 8 |

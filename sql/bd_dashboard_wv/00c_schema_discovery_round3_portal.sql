@@ -5,8 +5,9 @@
    request portal. This round finds:
      A. which tables hold portal requests, and how a denied request
         is recorded                                     (queries 1-3)
-     B. how a dispatched trip shows that it came from the portal
-                                                        (queries 4-5)
+     B. how a dispatched trip shows that it came from the portal, and
+        how a denied portal request ends                (queries 4-6)
+     C. other places a division could come from          (queries 7-8)
    Structure and counts only; nothing here returns patient data or
    writes to the database.
    ===================================================================== */
@@ -66,23 +67,84 @@ WHERE c.table_schema = DATABASE()
 ORDER BY c.ordinal_position;
 
 
-/* 5. How those columns are filled on dispatched trips, last 12 months,
-      split into lost calls vs. the rest. */
+/* 5. How portal requests end, last 12 months. One row per combination
+      of request_type, tripviewer_schedule, broker_status, trip status
+      and lost-call status. Shows whether denied portal requests are
+      lost calls, plain cancellations, or broker_status = 'denied'. */
 SELECT
     rev.request_type,
-    rev.source_id,
     rev.tripviewer_schedule,
-    rev.tv_ack_by_dispatch,
-    (rev.lost_call_status IS NOT NULL AND rev.lost_call_status <> '') AS is_lost_call,
+    rev.broker_status,
+    rev.broker_status_calltype,
+    ts.name                    AS trip_status_name,
+    rev.lost_call_status,
+    COUNT(*)                   AS legs,
+    SUM(TRIM(rev.canceled_reason) <> '') AS with_cancel_reason_text
+FROM cad_trip_legs leg
+JOIN cad_trip_legs_rev rev
+    ON rev.leg_id = leg.id
+   AND rev.rev = leg.rev
+LEFT JOIN cad_trip_status ts
+    ON ts.id = rev.trip_status
+WHERE rev.pickup_time >= CURDATE() - INTERVAL 12 MONTH
+  AND rev.pickup_time <  CURDATE() + INTERVAL 1 DAY
+  AND rev.deleted = 0
+GROUP BY rev.request_type, rev.tripviewer_schedule, rev.broker_status,
+         rev.broker_status_calltype, ts.name, rev.lost_call_status
+ORDER BY legs DESC
+LIMIT 80;
+
+
+/* 6. Most common cancel reasons on cancelled portal requests that are
+      NOT lost calls - these may be denials recorded as plain cancels. */
+SELECT
+    COALESCE(NULLIF(TRIM(cr.reason), ''), '(no reason id)') AS cancel_reason,
     COUNT(*) AS legs
 FROM cad_trip_legs leg
 JOIN cad_trip_legs_rev rev
     ON rev.leg_id = leg.id
    AND rev.rev = leg.rev
+LEFT JOIN (
+    SELECT cancel_reason_id, MIN(reason) AS reason
+    FROM cad_trip_cancel_reason
+    GROUP BY cancel_reason_id
+) cr ON cr.cancel_reason_id = rev.canceled_reason_id
 WHERE rev.pickup_time >= CURDATE() - INTERVAL 12 MONTH
   AND rev.pickup_time <  CURDATE() + INTERVAL 1 DAY
   AND rev.deleted = 0
-GROUP BY rev.request_type, rev.source_id, rev.tripviewer_schedule,
-         rev.tv_ack_by_dispatch, is_lost_call
+  AND rev.trip_status = -1
+  AND (rev.lost_call_status IS NULL OR rev.lost_call_status = '')
+  AND (rev.request_type = 'tripviewer' OR rev.tripviewer_schedule = 1)
+GROUP BY COALESCE(NULLIF(TRIM(cr.reason), ''), '(no reason id)')
 ORDER BY legs DESC
-LIMIT 60;
+LIMIT 40;
+
+
+/* 7. Division candidates for WV lost calls: company_id (ibd_companies
+      has a division_id) and dispatch / response zone. */
+SELECT
+    rev.company_id,
+    rev.dispatch_zone_id,
+    rev.response_zone_id,
+    COUNT(*) AS wv_lost_calls
+FROM cad_trip_legs leg
+JOIN cad_trip_legs_rev rev
+    ON rev.leg_id = leg.id
+   AND rev.rev = leg.rev
+WHERE UPPER(TRIM(rev.pu_state)) = 'WV'
+  AND rev.lost_call_status IN ('1', '2', '3', '4')
+  AND rev.pickup_time >= CURDATE() - INTERVAL 12 MONTH
+  AND rev.pickup_time <  CURDATE() + INTERVAL 1 DAY
+GROUP BY rev.company_id, rev.dispatch_zone_id, rev.response_zone_id
+ORDER BY wv_lost_calls DESC
+LIMIT 40;
+
+
+/* 8. Columns of the company and division tables, to join query 7. */
+SELECT c.table_name, c.ordinal_position, c.column_name, c.column_type
+FROM information_schema.columns c
+WHERE c.table_schema = DATABASE()
+  AND c.table_name IN ('ibd_companies', 'sched_divisions', 'menu_division')
+  AND (c.column_key = 'PRI'
+       OR c.column_name REGEXP 'name|division|state|company')
+ORDER BY c.table_name, c.ordinal_position;

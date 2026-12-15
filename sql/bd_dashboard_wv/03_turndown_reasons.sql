@@ -28,15 +28,18 @@ params AS (
            ids: 4 Complete, 5 Validated, 6 Billed, 7 Closed, 8 No Bill. */
         '4,5,6,7,8'   AS completed_trip_statuses,
 
-        /* Lost calls = cad_trip_legs_rev.lost_call_status 1-4 (cad_lost_call_status
-           ids; every lost call has trip_status -1 Cancelled). Ids listed in
-           bd_denied_lost_call_statuses count as BD Denied; the rest as Turndown.
-           Comma-separated, no spaces. */
-        '1,2,3,4'     AS turndown_lost_call_statuses,
-        ''            AS bd_denied_lost_call_statuses,/*VERIFY*/
+        /* Lost call = cad_trip_legs_rev.lost_call_status in these
+           cad_lost_call_status ids. Each id is the turndown reason:
+           1 Facility unable to accept ETA, 2 Crew Unavailable,
+           3 Insurance Issue, 4 Bariatric Patient. Every lost call has
+           trip_status -1 Cancelled. */
+        '1,2,3,4'     AS lost_call_statuses,
 
-        /* A non-completed call whose reason text matches this is also BD Denied. */
-        '%BD%DENIED%' AS bd_denied_reason_like,
+        /* BD call = requested by a facility through the request portal:
+           cad_trip_legs_rev.request_type in this list, or
+           tripviewer_schedule = 1. A lost BD call is "BD Denied"; any
+           other lost call is "Turndown". */
+        'tripviewer'  AS bd_request_types,              /*VERIFY*/
 
         /* 1 = keep soft-deleted legs. Only 14 lost calls in 12 months are
            soft-deleted (round 2, query 3), so the default leaves them out. */
@@ -104,15 +107,35 @@ trip_requests AS (
         COALESCE(unit_cc.id, sched_cc.id)                                      AS division_id,
         COALESCE(TRIM(unit_cc.name), TRIM(sched_cc.name), 'No Division Assigned') AS division,
 
-        COALESCE(NULLIF(rsn.reason, ''), NULLIF(TRIM(rev.canceled_reason), '')) AS reason,
+        /* Request channel: BD (portal) vs. everything else. */
+        CASE
+            WHEN FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
+              OR rev.tripviewer_schedule = 1               THEN 'BD (Portal)'
+            WHEN rev.request_type IS NOT NULL
+             AND rev.request_type <> ''                    THEN CONCAT('Other (', rev.request_type, ')')
+            ELSE 'Dispatch-entered'
+        END AS request_channel,
+        rev.broker_status,
+
+        /* Reason: for a lost call, its lost-call reason; otherwise the
+           cancel reason. cancel_reason is kept separately for detail. */
+        CASE
+            WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
+                THEN COALESCE(
+                    NULLIF(TRIM(REPLACE(lcs.status, 'Lost Call - ', '')), ''),
+                    CONCAT('Lost call status ', rev.lost_call_status))
+            ELSE COALESCE(NULLIF(rsn.reason, ''), NULLIF(TRIM(rev.canceled_reason), ''))
+        END AS reason,
+        COALESCE(NULLIF(rsn.reason, ''), NULLIF(TRIM(rev.canceled_reason), '')) AS cancel_reason,
 
         CASE
             WHEN FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0
                 THEN 'Completed'
-            WHEN FIND_IN_SET(rev.lost_call_status, p.bd_denied_lost_call_statuses) > 0
-              OR UPPER(COALESCE(rsn.reason, rev.canceled_reason)) LIKE p.bd_denied_reason_like
+            WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
+             AND (FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
+                  OR rev.tripviewer_schedule = 1)
                 THEN 'BD Denied'
-            WHEN FIND_IN_SET(rev.lost_call_status, p.turndown_lost_call_statuses) > 0
+            WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
                 THEN 'Turndown'
             ELSE 'Other'
         END AS outcome,
@@ -136,6 +159,8 @@ trip_requests AS (
         ON sched_cc.id = ss.cost_center_id
     LEFT JOIN cancel_reasons rsn
         ON rsn.cancel_reason_id = rev.canceled_reason_id
+    LEFT JOIN cad_lost_call_status lcs
+        ON lcs.id = rev.lost_call_status
     WHERE (rev.deleted = 0 OR p.include_deleted = 1)
       AND rev.pickup_time >= p.start_dt
       AND rev.pickup_time <  p.end_dt

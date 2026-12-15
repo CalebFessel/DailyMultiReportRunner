@@ -23,10 +23,11 @@ The queries need **MySQL 8.0+** because they use CTEs, and `03` also uses a wind
 | **Division** | Cost center of the assigned unit. If there is no unit, the cost center of the leg's schedule is used. |
 | **WV only** | Pickup state (`pu_state`) is `WV`. You can also list WV cost center ids in `wv_cost_center_ids` so that WV-division calls picking up across the state line are included. |
 | **Completed** | `trip_status` is 4 Complete, 5 Validated, 6 Billed, 7 Closed or 8 No Bill (`cad_trip_status`). |
-| **Turndown** | A lost call: `lost_call_status` 1–4 (`cad_lost_call_status`), unless that id is listed as BD Denied. Every lost call has trip status -1 Cancelled. Ordinary cancellations (no `lost_call_status`) are not counted. |
-| **BD call** | A trip that a facility requested through the TraumaSoft request portal. |
-| **BD Denied** | A portal (BD) request that was denied. Where these are stored is still being confirmed (round 3); a denied request may never become a dispatched trip. For now the queries flag `lost_call_status` ids listed in `bd_denied_lost_call_statuses`, or a reason matching `%BD%DENIED%`, as a placeholder. |
-| **Reason** | The `cad_trip_cancel_reason` text for `canceled_reason_id`. If there isn't one, the free-text `canceled_reason` is used. |
+| **Lost call** | `lost_call_status` 1–4. Every lost call has trip status -1 Cancelled. Ordinary cancellations (no lost-call status) are not counted. |
+| **BD call** | A trip that a facility requested through the request portal (TripViewer): `request_type = 'tripviewer'` or `tripviewer_schedule = 1`. Shown as `request_channel` = `BD (Portal)`. |
+| **Turndown** | A lost call that is not a BD call. |
+| **BD Denied** | A lost call that is a BD call. |
+| **Reason** | For a lost call, its lost-call reason (`cad_lost_call_status`): Facility unable to accept ETA, Crew Unavailable, Insurance Issue, or Bariatric Patient. The detail report also shows the cancel reason (`cad_trip_cancel_reason`, falling back to the free-text `canceled_reason`). |
 | **Lost calls / lost %** | Turndown + BD Denied, as a share of all requests (completed + lost). |
 | **Capture %** | Completed as a share of all requests. |
 | **Date window** | Based on pickup time. It runs from the first day of the month 12 months ago through today, so the current month is partial; report 04 flags it with `is_partial_month`. |
@@ -37,10 +38,10 @@ All the settings are in the `params` CTE at the top of each report file. The `pa
 
 ## Still to confirm (marked `/*VERIFY*/`)
 
-Round 1 confirmed the facility, state, reason and call-type columns. Round 2, query 3 confirmed how completed and lost calls are recorded. These items are still open:
+Rounds 1–3 confirmed the facility, state, call-type, completed, lost-call and reason fields. The request-portal tables (`ibd_trips_requested`, `ibd_trips`, `tpi_trip_updates`) are empty, so portal requests are stored as ordinary trips. These items are still open:
 
-| Setting | Why | Round 2 query |
+| Setting | Why | Query |
 |---|---|---|
-| BD Denied source | Denied portal requests may live in a portal table (`ibd_trips_requested`, `bd_trip_legs`, `tpi_trip_updates`, …) rather than as dispatched trips. Until this is confirmed, all lost calls count as Turndown | Round 3: 1–5 |
-| Division source | Only ~10% of lost calls have a unit and ~5% have a schedule, so most turndowns show "No Division Assigned" | 6, 7 |
-| `wv_cost_center_ids` | Which cost centers are WV | 8 |
+| BD Denied rule | Whether a denied portal request always ends as a lost call, or sometimes as a plain cancellation or `broker_status = 'denied'` | Round 3: 5, 6 |
+| Division source | Only ~10% of lost calls have a unit and ~5% have a schedule, so most turndowns show "No Division Assigned" | Round 2: 6, 7; Round 3: 7, 8 |
+| `wv_cost_center_ids` | Which cost centers are WV | Round 2: 8 |

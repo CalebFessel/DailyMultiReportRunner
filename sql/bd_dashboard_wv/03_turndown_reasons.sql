@@ -29,7 +29,7 @@ params AS (
 
         /* Turndown / BD Denied: match on cad_trip_legs_rev.lost_call_status
            text values and/or last_status_id values (comma-separated, no
-           spaces). Fill in from 00b_schema_discovery_round2 #1-#3. */
+           spaces). Fill in from 00b round 2, queries 1-3. */
         ''            AS turndown_lost_call_statuses, /*VERIFY*/
         ''            AS turndown_status_ids,         /*VERIFY*/
         ''            AS bd_denied_lost_call_statuses,/*VERIFY*/
@@ -39,7 +39,7 @@ params AS (
         '%BD%DENIED%' AS bd_denied_reason_like,
 
         /* 1 = keep soft-deleted legs. Only statuses NULL/-2/-3/-4 have
-           deleted = 1 (discovery #8); set to 1 if turndowns live there. */
+           deleted = 1 (round 1, query 8); set to 1 if turndowns live there. */
         0             AS include_deleted              /*VERIFY*/
 ),
 
@@ -98,7 +98,7 @@ trip_requests AS (
 
         /* Division = cost center of the assigned unit; falls back to the
            cost center of the leg's schedule. Turned-down calls often have
-           neither, see 00b_schema_discovery_round2 #6. */
+           neither, see 00b round 2, query 6. */
         COALESCE(unit_cc.id, sched_cc.id)                                      AS division_id,
         COALESCE(TRIM(unit_cc.name), TRIM(sched_cc.name), 'No Division Assigned') AS division,
 

@@ -3,9 +3,9 @@
    ---------------------------------------------------------------------
    Follows up on the round-1 results. Answers the three things the
    reports still need:
-     A. how a turndown and a BD Denied call are recorded   (#1-#4)
-     B. where the division comes from on a turned-down call (#5-#7)
-     C. which cost centers are WV                           (#8)
+     A. how a turndown and a BD Denied call are recorded   (queries 1-4)
+     B. where the division comes from on a turned-down call (queries 5-7)
+     C. which cost centers are WV                           (query 8)
    Lookup tables only; nothing here returns patient data or writes to
    the database.
    ===================================================================== */

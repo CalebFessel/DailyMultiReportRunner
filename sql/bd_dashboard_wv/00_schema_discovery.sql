@@ -52,9 +52,11 @@ SELECT
     CASE
         WHEN UPPER(ut.name) LIKE '%WHEEL%'
           OR UPPER(ut.name) LIKE '%W/C%'
-          OR UPPER(ut.name) REGEXP '(^|[^A-Z])WC([^A-Z]|$)' THEN 'WC'
-        WHEN UPPER(ut.name) LIKE '%BLS%' THEN 'BLS'
-        WHEN UPPER(ut.name) LIKE '%ALS%' THEN 'ALS'
+          OR UPPER(ut.name) REGEXP '(^|[^A-Z])WC([^A-Z]|$)'  THEN 'WC'
+        WHEN UPPER(ut.name) LIKE '%BASIC LIFE%'
+          OR UPPER(ut.name) REGEXP '(^|[^A-Z])BLS([^A-Z]|$)' THEN 'BLS'
+        WHEN UPPER(ut.name) LIKE '%ADVANCED LIFE%'
+          OR UPPER(ut.name) REGEXP '(^|[^A-Z])ALS([^A-Z]|$)' THEN 'ALS'
         ELSE 'Other'
     END AS level_of_service_bucket
 FROM sched_unit_types ut

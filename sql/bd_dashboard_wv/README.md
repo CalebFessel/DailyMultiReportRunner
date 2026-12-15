@@ -21,9 +21,9 @@ The queries need **MySQL 8.0+** because they use CTEs, and `03` also uses a wind
 | **Facility** | The ordering (requesting) facility on the leg. If there isn't one, the pickup facility is used, then the drop-off facility. `facility_role` says which one was used. |
 | **Division** | Cost center of the assigned unit. If there is no unit, the cost center of the leg's schedule is used. |
 | **WV only** | Pickup state (`pu_state`) is `WV`. You can also list WV cost center ids in `wv_cost_center_ids` so that WV-division calls picking up across the state line are included. |
-| **Completed** | `last_status_id` in `2,3,4,5,6,7`. This is the same set the existing OTP report uses. |
-| **Turndown** | `lost_call_status` in `turndown_lost_call_statuses`, or `last_status_id` in `turndown_status_ids`. |
-| **BD Denied** | `lost_call_status` in `bd_denied_lost_call_statuses`, `last_status_id` in `bd_denied_status_ids`, or a reason matching `%BD%DENIED%` on a call that wasn't completed. |
+| **Completed** | `trip_status` is 4 Complete, 5 Validated, 6 Billed, 7 Closed or 8 No Bill (`cad_trip_status`). |
+| **Turndown** | A lost call: `lost_call_status` 1–4 (`cad_lost_call_status`), unless that id is listed as BD Denied. Every lost call has trip status -1 Cancelled. Ordinary cancellations (no `lost_call_status`) are not counted. |
+| **BD Denied** | `lost_call_status` in `bd_denied_lost_call_statuses`, or a reason matching `%BD%DENIED%` on a call that wasn't completed. |
 | **Reason** | The `cad_trip_cancel_reason` text for `canceled_reason_id`. If there isn't one, the free-text `canceled_reason` is used. |
 | **Lost calls / lost %** | Turndown + BD Denied, as a share of all requests (completed + lost). |
 | **Capture %** | Completed as a share of all requests. |
@@ -35,12 +35,10 @@ All the settings are in the `params` CTE at the top of each report file. The `pa
 
 ## Still to confirm (marked `/*VERIFY*/`)
 
-The round-1 results confirmed the facility, state, reason and call-type columns. The items below are still open. `00b_schema_discovery_round2.sql` answers them:
+Round 1 confirmed the facility, state, reason and call-type columns. Round 2, query 3 confirmed how completed and lost calls are recorded. These items are still open:
 
 | Setting | Why | Round 2 query |
 |---|---|---|
-| `turndown_lost_call_statuses` / `turndown_status_ids` | Blank until we know how a turndown is recorded | #1, #2, #3, #4 |
-| `bd_denied_lost_call_statuses` / `bd_denied_status_ids` | Blank until we know how a BD Denied call is recorded | #1, #2, #3, #4 |
-| `include_deleted` | Only statuses NULL / -2 / -3 / -4 have soft-deleted legs; if turndowns are among them, this may need to be 1 | #3 |
-| `rev.schedule_id` → `sched_schedules` | Division fallback for calls with no unit; `profit_center` may be a better source | #6, #7 |
-| `wv_cost_center_ids` | Which cost centers are WV | #8 |
+| `bd_denied_lost_call_statuses` | Which of lost-call status 1–4 means BD Denied. Until it's set, all four count as Turndown | 2, 4 |
+| Division source | Only ~10% of lost calls have a unit and ~5% have a schedule, so most turndowns show "No Division Assigned" | 6, 7 |
+| `wv_cost_center_ids` | Which cost centers are WV | 8 |

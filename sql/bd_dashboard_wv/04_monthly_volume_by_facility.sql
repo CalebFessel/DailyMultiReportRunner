@@ -26,23 +26,23 @@ params AS (
            (comma-separated). Leave '' to scope by pickup state only. */
         ''   AS wv_cost_center_ids,                 /*VERIFY*/
 
-        /* Completed = these last_status_id values (same set the OTP report uses). */
-        '2,3,4,5,6,7' AS completed_status_ids,
+        /* Completed = cad_trip_legs_rev.trip_status in these cad_trip_status
+           ids: 4 Complete, 5 Validated, 6 Billed, 7 Closed, 8 No Bill. */
+        '4,5,6,7,8'   AS completed_trip_statuses,
 
-        /* Turndown / BD Denied: match on cad_trip_legs_rev.lost_call_status
-           text values and/or last_status_id values (comma-separated, no
-           spaces). Fill in from 00b round 2, queries 1-3. */
-        ''            AS turndown_lost_call_statuses, /*VERIFY*/
-        ''            AS turndown_status_ids,         /*VERIFY*/
+        /* Lost calls = cad_trip_legs_rev.lost_call_status 1-4 (cad_lost_call_status
+           ids; every lost call has trip_status -1 Cancelled). Ids listed in
+           bd_denied_lost_call_statuses count as BD Denied; the rest as Turndown.
+           Comma-separated, no spaces. */
+        '1,2,3,4'     AS turndown_lost_call_statuses,
         ''            AS bd_denied_lost_call_statuses,/*VERIFY*/
-        ''            AS bd_denied_status_ids,        /*VERIFY*/
 
         /* A non-completed call whose reason text matches this is also BD Denied. */
         '%BD%DENIED%' AS bd_denied_reason_like,
 
-        /* 1 = keep soft-deleted legs. Only statuses NULL/-2/-3/-4 have
-           deleted = 1 (round 1, query 8); set to 1 if turndowns live there. */
-        0             AS include_deleted              /*VERIFY*/
+        /* 1 = keep soft-deleted legs. Only 14 lost calls in 12 months are
+           soft-deleted (round 2, query 3), so the default leaves them out. */
+        0             AS include_deleted
 ),
 
 /* Cancel-reason lookup, one row per id (guards against duplicate ids). */
@@ -64,6 +64,7 @@ trip_requests AS (
         rev.pickup_time,
         DATE(DATE_FORMAT(rev.pickup_time, '%Y-%m-01')) AS month_start,
         rev.last_status_id,
+        rev.trip_status,
         rev.lost_call_status,
         rev.deleted,
 
@@ -99,22 +100,21 @@ trip_requests AS (
         UPPER(TRIM(rev.pu_state)) AS pickup_state,
 
         /* Division = cost center of the assigned unit; falls back to the
-           cost center of the leg's schedule. Turned-down calls often have
-           neither, see 00b round 2, query 6. */
+           cost center of the leg's schedule. Only ~10% of lost calls have a
+           unit and ~5% a schedule (round 2, query 3), so this needs a better
+           source - see round 2, queries 6-7.                     VERIFY */
         COALESCE(unit_cc.id, sched_cc.id)                                      AS division_id,
         COALESCE(TRIM(unit_cc.name), TRIM(sched_cc.name), 'No Division Assigned') AS division,
 
         COALESCE(NULLIF(rsn.reason, ''), NULLIF(TRIM(rev.canceled_reason), '')) AS reason,
 
         CASE
-            WHEN FIND_IN_SET(rev.last_status_id, p.completed_status_ids) > 0
+            WHEN FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0
                 THEN 'Completed'
             WHEN FIND_IN_SET(rev.lost_call_status, p.bd_denied_lost_call_statuses) > 0
-              OR FIND_IN_SET(rev.last_status_id,   p.bd_denied_status_ids) > 0
               OR UPPER(COALESCE(rsn.reason, rev.canceled_reason)) LIKE p.bd_denied_reason_like
                 THEN 'BD Denied'
             WHEN FIND_IN_SET(rev.lost_call_status, p.turndown_lost_call_statuses) > 0
-              OR FIND_IN_SET(rev.last_status_id,   p.turndown_status_ids) > 0
                 THEN 'Turndown'
             ELSE 'Other'
         END AS outcome,

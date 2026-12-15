@@ -38,11 +38,12 @@ params AS (
            trip_status -1 Cancelled. */
         '1,2,3,4'     AS lost_call_statuses,
 
-        /* BD call = requested by a facility through the request portal:
-           cad_trip_legs_rev.request_type in this list, or
-           tripviewer_schedule = 1. A lost BD call is "BD Denied"; any
-           other lost call is "Turndown". */
-        'tripviewer'  AS bd_request_types,              /*VERIFY*/
+        /* BD call = requested by a facility through the request portal.
+           A leg counts as BD if it has a row in bd_trip_legs (VERIFY), or
+           if request_type is in this list or tripviewer_schedule = 1
+           (both unused in the last 12 months). A lost BD call is
+           "BD Denied"; any other lost call is "Turndown". */
+        'tripviewer'  AS bd_request_types,
 
         /* 1 = keep soft-deleted legs. Only 14 lost calls in 12 months are
            soft-deleted (round 2, query 3), so the default leaves them out. */
@@ -56,12 +57,18 @@ cancel_reasons AS (
     GROUP BY cr.cancel_reason_id
 ),
 
+/* Legs that came in through the request portal (BD calls). */
+bd_legs AS (
+    SELECT DISTINCT b.leg_id
+    FROM bd_trip_legs b                             /*VERIFY*/
+),
+
 /* ---------------------------------------------------------------------
    One row per trip leg (current revision) with everything the BD
    reports need. Identical in files 01-04: when you change it, make the
    same change in the other files.
    --------------------------------------------------------------------- */
-trip_requests AS (
+legs AS (
     SELECT
         leg.id                                   AS leg_id,
         leg.run_number,
@@ -103,16 +110,18 @@ trip_requests AS (
         END AS facility_role,
         UPPER(TRIM(rev.pu_state)) AS pickup_state,
 
-        /* Division = cost center of the assigned unit; falls back to the
-           cost center of the leg's schedule. Only ~10% of lost calls have a
-           unit and ~5% a schedule (round 2, query 3), so this needs a better
-           source - see round 2, queries 6-7.                     VERIFY */
-        COALESCE(unit_cc.id, sched_cc.id)                                      AS division_id,
-        COALESCE(TRIM(unit_cc.name), TRIM(sched_cc.name), 'No Division Assigned') AS division,
+        /* Direct division = cost center of the assigned unit, else of the
+           leg's schedule. Only ~10% of lost calls have either, so
+           trip_requests below fills the gap from the facility's or pickup
+           ZIP's usual division. */
+        COALESCE(unit_cc.id, sched_cc.id)                 AS direct_division_id,
+        COALESCE(TRIM(unit_cc.name), TRIM(sched_cc.name)) AS direct_division,
+        LEFT(TRIM(rev.pu_zipcode), 5)                     AS pickup_zip,
 
         /* Request channel: BD (portal) vs. everything else. */
         CASE
-            WHEN FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
+            WHEN bd.leg_id IS NOT NULL
+              OR FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
               OR rev.tripviewer_schedule = 1               THEN 'BD (Portal)'
             WHEN rev.request_type IS NOT NULL
              AND rev.request_type <> ''                    THEN CONCAT('Other (', rev.request_type, ')')
@@ -135,7 +144,8 @@ trip_requests AS (
             WHEN FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0
                 THEN 'Completed'
             WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
-             AND (FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
+             AND (bd.leg_id IS NOT NULL
+                  OR FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
                   OR rev.tripviewer_schedule = 1)
                 THEN 'BD Denied'
             WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
@@ -164,9 +174,62 @@ trip_requests AS (
         ON rsn.cancel_reason_id = rev.canceled_reason_id
     LEFT JOIN cad_lost_call_status lcs
         ON lcs.id = rev.lost_call_status
+    LEFT JOIN bd_legs bd
+        ON bd.leg_id = leg.id
     WHERE (rev.deleted = 0 OR p.include_deleted = 1)
       AND rev.pickup_time >= p.start_dt
       AND rev.pickup_time <  p.end_dt
+),
+
+/* Usual division of each facility / pickup ZIP: the division that ran
+   most of its completed calls in the window. */
+facility_division AS (
+    SELECT
+        l.facility_name,
+        l.direct_division_id   AS division_id,
+        MIN(l.direct_division) AS division,
+        ROW_NUMBER() OVER (PARTITION BY l.facility_name
+                           ORDER BY COUNT(*) DESC, l.direct_division_id) AS rn
+    FROM legs l
+    WHERE l.outcome = 'Completed'
+      AND l.direct_division_id IS NOT NULL
+      AND l.facility_role <> 'None'
+    GROUP BY l.facility_name, l.direct_division_id
+),
+zip_division AS (
+    SELECT
+        l.pickup_zip,
+        l.direct_division_id   AS division_id,
+        MIN(l.direct_division) AS division,
+        ROW_NUMBER() OVER (PARTITION BY l.pickup_zip
+                           ORDER BY COUNT(*) DESC, l.direct_division_id) AS rn
+    FROM legs l
+    WHERE l.outcome = 'Completed'
+      AND l.direct_division_id IS NOT NULL
+      AND l.pickup_zip <> ''
+    GROUP BY l.pickup_zip, l.direct_division_id
+),
+
+/* Final division: direct, else facility's usual, else pickup ZIP's usual. */
+trip_requests AS (
+    SELECT
+        l.*,
+        COALESCE(l.direct_division_id, fd.division_id, zd.division_id) AS division_id,
+        COALESCE(l.direct_division, fd.division, zd.division, 'No Division Assigned') AS division,
+        CASE
+            WHEN l.direct_division_id IS NOT NULL THEN 'Unit / schedule'
+            WHEN fd.division_id IS NOT NULL       THEN 'Facility usual'
+            WHEN zd.division_id IS NOT NULL       THEN 'Pickup ZIP usual'
+            ELSE 'None'
+        END AS division_source
+    FROM legs l
+    LEFT JOIN facility_division fd
+        ON fd.facility_name = l.facility_name
+       AND fd.rn = 1
+       AND l.facility_role <> 'None'
+    LEFT JOIN zip_division zd
+        ON zd.pickup_zip = l.pickup_zip
+       AND zd.rn = 1
 ),
 
 /* WV only. */

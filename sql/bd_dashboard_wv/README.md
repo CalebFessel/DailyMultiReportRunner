@@ -7,6 +7,7 @@ MySQL queries for the BD dashboard, run against the Lynx TraumaSoft database. Ea
 | `00_schema_discovery.sql` | Round 1 read-only schema checks (done) | n/a |
 | `00b_schema_discovery_round2.sql` | Round 2 read-only checks: how turndowns, BD Denied and divisions are recorded | n/a |
 | `00c_schema_discovery_round3_portal.sql` | Round 3 read-only checks: where request-portal (BD) requests and denials are stored | n/a |
+| `00d_schema_discovery_round4_bd.sql` | Round 4 read-only checks: confirm `bd_trip_legs` marks portal (BD) calls | n/a |
 | `01_call_turndown_detail.sql` | Call turndown detail (Turndown + BD Denied) | one row per trip leg |
 | `02_turndowns_by_division_facility.sql` | Turndowns by division and facility, split WC / ALS / BLS | division × facility |
 | `03_turndown_reasons.sql` | Turndown and BD Denied reasons, split WC / ALS / BLS | division × outcome × reason |
@@ -20,11 +21,11 @@ The queries need **MySQL 8.0+** because they use CTEs, and `03` also uses a wind
 |---|---|
 | **Level of service** | Call type (`sched_unit_types.name`): Wheelchair Unit and Vended Call - WC are **WC**; Basic Life Support and Vended Call - BLS are **BLS**; Advanced Life Support is **ALS**. Everything else (CCT, C3IFT, Ambulatory Care, …) is **Other**. Reports 01–03 show only WC, ALS and BLS. Report 04 also has an `Other` column. |
 | **Facility** | The ordering (requesting) facility on the leg. If there isn't one, the pickup facility is used, then the drop-off facility. `facility_role` says which one was used. |
-| **Division** | Cost center of the assigned unit. If there is no unit, the cost center of the leg's schedule is used. |
+| **Division** | Cost center of the assigned unit, else of the leg's schedule. Most lost calls have neither (~90%), so the next fallback is the facility's usual division: the cost center that ran most of that facility's completed calls in the window. After that comes the pickup ZIP's usual division. `division_source` in the detail report says which one was used. |
 | **WV only** | Pickup state (`pu_state`) is `WV`. You can also list WV cost center ids in `wv_cost_center_ids` so that WV-division calls picking up across the state line are included. |
 | **Completed** | `trip_status` is 4 Complete, 5 Validated, 6 Billed, 7 Closed or 8 No Bill (`cad_trip_status`). |
 | **Lost call** | `lost_call_status` 1–4. Every lost call has trip status -1 Cancelled. Ordinary cancellations (no lost-call status) are not counted. |
-| **BD call** | A trip that a facility requested through the request portal (TripViewer): `request_type = 'tripviewer'` or `tripviewer_schedule = 1`. Shown as `request_channel` = `BD (Portal)`. |
+| **BD call** | A trip that a facility requested through the request portal: the leg has a row in `bd_trip_legs`. The trip table's own portal flags (`request_type`, `tripviewer_schedule`) are never set, so they can't be used. Shown as `request_channel` = `BD (Portal)`. |
 | **Turndown** | A lost call that is not a BD call. |
 | **BD Denied** | A lost call that is a BD call. |
 | **Reason** | For a lost call, its lost-call reason (`cad_lost_call_status`): Facility unable to accept ETA, Crew Unavailable, Insurance Issue, or Bariatric Patient. The detail report also shows the cancel reason (`cad_trip_cancel_reason`, falling back to the free-text `canceled_reason`). |
@@ -38,10 +39,10 @@ All the settings are in the `params` CTE at the top of each report file. The `pa
 
 ## Still to confirm (marked `/*VERIFY*/`)
 
-Rounds 1–3 confirmed the facility, state, call-type, completed, lost-call and reason fields. The request-portal tables (`ibd_trips_requested`, `ibd_trips`, `tpi_trip_updates`) are empty, so portal requests are stored as ordinary trips. These items are still open:
+Rounds 1–3 confirmed the facility, state, call-type, completed, lost-call and reason fields. These items are still open:
 
-| Setting | Why | Query |
+| Item | Why | Query |
 |---|---|---|
-| BD Denied rule | Whether a denied portal request always ends as a lost call, or sometimes as a plain cancellation or `broker_status = 'denied'` | Round 3: 5, 6 |
-| Division source | Only ~10% of lost calls have a unit and ~5% have a schedule, so most turndowns show "No Division Assigned" | Round 2: 6, 7; Round 3: 7, 8 |
-| `wv_cost_center_ids` | Which cost centers are WV | Round 2: 8 |
+| `bd_trip_legs` = portal (BD) calls | Inferred from the table name and activity, not yet confirmed | Round 4: 1–4 |
+| Division fallback | Facility / ZIP "usual division" is an estimate for calls with no unit; check that it looks right in report 01 (`division_source`) | n/a |
+| `wv_cost_center_ids` (optional) | Only needed to include WV-division calls that pick up outside WV | Round 2: 8 |

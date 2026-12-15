@@ -37,12 +37,18 @@ params AS (
            trip_status -1 Cancelled. */
         '1,2,3,4'     AS lost_call_statuses,
 
-        /* BD call = requested by a facility through the request portal.
-           A leg counts as BD if it has a row in bd_trip_legs (VERIFY), or
-           if request_type is in this list or tripviewer_schedule = 1
-           (both unused in the last 12 months). A lost BD call is
-           "BD Denied"; any other lost call is "Turndown". */
+        /* BD call = requested by a facility through the request portal:
+           the leg has a row in bd_trip_legs (all 29,275 rows match a trip
+           leg; ~8% of legs per month), or request_type is in this list or
+           tripviewer_schedule = 1 (both unused in the last 12 months). */
         'tripviewer'  AS bd_request_types,
+
+        /* BD Denied = a BD call that is a lost call, or a cancelled BD call
+           (trip_status -1) whose canceled_reason_id is in this list
+           (cad_trip_cancel_reason ids, comma-separated, no spaces). Pick
+           the ids from 00e round 5, query 1. Any other lost call is a
+           "Turndown". */
+        ''            AS bd_denied_cancel_reason_ids,   /*VERIFY*/
 
         /* 1 = keep soft-deleted legs. Only 14 lost calls in 12 months are
            soft-deleted (round 2, query 3), so the default leaves them out. */
@@ -59,7 +65,7 @@ cancel_reasons AS (
 /* Legs that came in through the request portal (BD calls). */
 bd_legs AS (
     SELECT DISTINCT b.leg_id
-    FROM bd_trip_legs b                             /*VERIFY*/
+    FROM bd_trip_legs b
 ),
 
 /* ---------------------------------------------------------------------
@@ -142,10 +148,12 @@ legs AS (
         CASE
             WHEN FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0
                 THEN 'Completed'
-            WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
-             AND (bd.leg_id IS NOT NULL
+            WHEN (bd.leg_id IS NOT NULL
                   OR FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
                   OR rev.tripviewer_schedule = 1)
+             AND (FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
+                  OR (rev.trip_status = -1
+                      AND FIND_IN_SET(rev.canceled_reason_id, p.bd_denied_cancel_reason_ids) > 0))
                 THEN 'BD Denied'
             WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
                 THEN 'Turndown'

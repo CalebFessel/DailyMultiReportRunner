@@ -15,7 +15,7 @@
    Requires MySQL 8.0+ (CTEs).
    ===================================================================== */
 
-WITH
+WITH RECURSIVE
 /* ---------------------------------------------------------------------
    PARAMETERS - edit here only.
    --------------------------------------------------------------------- */
@@ -65,6 +65,12 @@ params AS (
            reasons (40 Canceled on scene), so the call is not lost. */
         '40'          AS on_scene_cancel_reason_ids,
 
+        /* Not lost even with a lost-call status: cancellations that only
+           correct the record. 126 Duplicate run accidentally created,
+           58 Duplicate transport already in the system, 118 Scheduled date
+           or time is incorrect, 119 Time/date of the appointment changed. */
+        '126,58,118,119' AS not_lost_cancel_reason_ids,
+
         /* 1 = keep soft-deleted legs. Only 14 lost calls in 12 months are
            soft-deleted (round 2, query 3), so the default leaves them out. */
         0             AS include_deleted
@@ -83,6 +89,52 @@ bd_legs AS (
     FROM bd_trip_legs b
 ),
 
+/* Recurring series. A recurring transport is a recurrence plus its parent
+   trip (cad_trip_recurrences.parent_trip_id). The parent trip is the
+   series' first date but carries no recurrence_id. A renewed series is a
+   new recurrence whose parent trip belongs to the old one, so the chain
+   is followed back and series_id is the oldest recurrence in it. */
+recurrence_chain AS (
+    SELECT r.id AS recurrence_id, r.id AS series_id, r.parent_trip_id, 0 AS depth
+    FROM cad_trip_recurrences r
+    UNION ALL
+    SELECT rc.recurrence_id, pr.id, pr.parent_trip_id, rc.depth + 1
+    FROM recurrence_chain rc
+    JOIN cad_trips pt
+        ON pt.id = rc.parent_trip_id
+    JOIN cad_trip_recurrences pr
+        ON pr.id = pt.recurrence_id
+    WHERE rc.depth < 20
+      AND pr.id <> rc.series_id
+),
+recurrence_series AS (
+    SELECT x.recurrence_id, x.series_id
+    FROM (
+        SELECT rc.recurrence_id, rc.series_id,
+               ROW_NUMBER() OVER (PARTITION BY rc.recurrence_id
+                                  ORDER BY rc.depth DESC) AS rn
+        FROM recurrence_chain rc
+    ) x
+    WHERE x.rn = 1
+),
+/* Each trip's series: from its own recurrence, else from the recurrence
+   it is the parent trip of. */
+trip_series AS (
+    SELECT s.trip_id, MIN(COALESCE(rs.series_id, s.recurrence_id)) AS series_id
+    FROM (
+        SELECT t.id AS trip_id, t.recurrence_id
+        FROM cad_trips t
+        WHERE t.recurrence_id > 0
+        UNION ALL
+        SELECT r.parent_trip_id, r.id
+        FROM cad_trip_recurrences r
+        WHERE r.parent_trip_id > 0
+    ) s
+    LEFT JOIN recurrence_series rs
+        ON rs.recurrence_id = s.recurrence_id
+    GROUP BY s.trip_id
+),
+
 /* ---------------------------------------------------------------------
    One row per trip leg (current revision) in the window. Everything
    from here to wv_requests is identical in files 01-04: when you change
@@ -94,10 +146,10 @@ legs AS (
         leg.run_number,
         leg.trip_id,
         NULLIF(t.call_id, 0)                     AS call_id,
-        NULLIF(t.recurrence_id, 0)               AS recurrence_id,
+        ts.series_id                             AS recurrence_id,
         /* The call is the request: one pickup date, both legs of a round
-           trip. A recurring transport is one call per date, all sharing
-           one recurrence_id. */
+           trip. A recurring transport is one call per date, all in one
+           series (recurrence_id here is the series, see trip_series). */
         CASE
             WHEN t.call_id > 0   THEN CONCAT('C', t.call_id)
             WHEN leg.trip_id > 0 THEN CONCAT('T', leg.trip_id)
@@ -141,12 +193,14 @@ legs AS (
         END AS facility_role,
         UPPER(TRIM(rev.pu_state)) AS pickup_state,
 
-        /* Direct division = cost center of the assigned unit, else of the
-           leg's schedule. Only ~10% of lost calls have either, so
-           trip_requests below fills the gap from the facility's or pickup
-           ZIP's usual division. */
-        COALESCE(unit_cc.id, sched_cc.id)                 AS direct_division_id,
-        COALESCE(TRIM(unit_cc.name), TRIM(sched_cc.name)) AS direct_division,
+        /* Direct division = cost center of the assigned unit. The
+           schedule's cost center is not used: on WV pickups it is only
+           ever set on cancelled legs and points at out-of-state divisions
+           (Cincinnati, Sandusky, Indianapolis), round 8 query 5. Calls with
+           no unit get the facility's or pickup ZIP's usual division in
+           trip_requests below. */
+        unit_cc.id                                        AS direct_division_id,
+        TRIM(unit_cc.name)                                AS direct_division,
         LEFT(TRIM(rev.pu_zipcode), 5)                     AS pickup_zip,
 
         /* Request channel: BD (portal) vs. everything else. */
@@ -178,7 +232,9 @@ legs AS (
         COALESCE(FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0
                  OR FIND_IN_SET(rev.canceled_reason_id, p.on_scene_cancel_reason_ids) > 0
                  OR rev.at_scene_time > '2000-01-01', 0)                         AS is_reached,
-        COALESCE(FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
+        COALESCE((FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
+                  AND NOT FIND_IN_SET(COALESCE(rev.canceled_reason_id, 0),
+                                      p.not_lost_cancel_reason_ids) > 0)
                  OR (rev.trip_status = -1
                      AND FIND_IN_SET(rev.canceled_reason_id, p.lost_cancel_reason_ids) > 0), 0) AS is_lost,
         COALESCE(bd.leg_id IS NOT NULL
@@ -188,7 +244,9 @@ legs AS (
         /* Which rule made the leg a lost leg. */
         CASE
             WHEN FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0 THEN NULL
-            WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0  THEN 'Lost-call status'
+            WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
+             AND NOT FIND_IN_SET(COALESCE(rev.canceled_reason_id, 0),
+                                 p.not_lost_cancel_reason_ids) > 0       THEN 'Lost-call status'
             WHEN rev.trip_status = -1
              AND FIND_IN_SET(rev.canceled_reason_id, p.lost_cancel_reason_ids) > 0 THEN 'Cancel reason'
             ELSE NULL
@@ -203,16 +261,14 @@ legs AS (
     CROSS JOIN params p
     LEFT JOIN cad_trips t
         ON t.id = leg.trip_id
+    LEFT JOIN trip_series ts
+        ON ts.trip_id = leg.trip_id
     LEFT JOIN sched_unit_types ut
         ON ut.id = rev.calltype_id
     LEFT JOIN sched_units su
         ON su.id = rev.unit_id
     LEFT JOIN cost_centers unit_cc
         ON unit_cc.id = su.cost_center_id
-    LEFT JOIN sched_schedules ss
-        ON ss.id = rev.schedule_id                  /*VERIFY*/
-    LEFT JOIN cost_centers sched_cc
-        ON sched_cc.id = ss.cost_center_id
     LEFT JOIN cancel_reasons rsn
         ON rsn.cancel_reason_id = rev.canceled_reason_id
     LEFT JOIN cad_lost_call_status lcs
@@ -229,7 +285,7 @@ legs AS (
    patient on any of its legs. first_call_id is the call of its first leg. */
 recurrence_legs AS (
     SELECT
-        t.recurrence_id,
+        ts.series_id         AS recurrence_id,
         NULLIF(t.call_id, 0) AS call_id,
         leg.id               AS leg_id,
         rev.pickup_time,
@@ -237,8 +293,10 @@ recurrence_legs AS (
                  OR FIND_IN_SET(rev.canceled_reason_id, p.on_scene_cancel_reason_ids) > 0
                  OR rev.at_scene_time > '2000-01-01', 0) AS is_reached
     FROM (SELECT DISTINCT l.recurrence_id FROM legs l WHERE l.recurrence_id IS NOT NULL) wr
+    JOIN trip_series ts
+        ON ts.series_id = wr.recurrence_id
     JOIN cad_trips t
-        ON t.recurrence_id = wr.recurrence_id
+        ON t.id = ts.trip_id
     JOIN cad_trip_legs leg
         ON leg.trip_id = t.id
     JOIN cad_trip_legs_rev rev
@@ -363,7 +421,7 @@ trip_requests AS (
         COALESCE(c.direct_division_id, fd.division_id, zd.division_id) AS division_id,
         COALESCE(c.direct_division, fd.division, zd.division, 'No Division Assigned') AS division,
         CASE
-            WHEN c.direct_division_id IS NOT NULL THEN 'Unit / schedule'
+            WHEN c.direct_division_id IS NOT NULL THEN 'Unit'
             WHEN fd.division_id IS NOT NULL       THEN 'Facility usual'
             WHEN zd.division_id IS NOT NULL       THEN 'Pickup ZIP usual'
             ELSE 'None'

@@ -40,7 +40,7 @@ params AS (
 
         /* BD call = requested by a facility through the request portal:
            the leg has a row in bd_trip_legs (all 29,275 rows match a trip
-           leg; ~8% of legs per month), or request_type is in this list or
+           leg, ~8% of legs per month), or request_type is in this list or
            tripviewer_schedule = 1 (both unused in the last 12 months). */
         'tripviewer'  AS bd_request_types,
 
@@ -53,7 +53,7 @@ params AS (
              unsafe / impractical     143 145 124 125
              insurance                130 131
            Patient- or facility-driven cancellations are left out.
-           A lost BD call is "BD Denied"; any other lost call is "Turndown". */
+           A lost BD call is "BD Denied", any other lost call is "Turndown". */
         '144,41,113,120,51,121,122,100,127,45,50,137,69,135,136,56,93,143,145,124,125,130,131'
                       AS lost_cancel_reason_ids,
 
@@ -103,7 +103,7 @@ legs AS (
             ELSE 'Other'
         END AS level_of_service,
 
-        /* Facility = the ordering (requesting) facility; falls back to the
+        /* Facility = the ordering (requesting) facility, falls back to the
            pickup facility, then the drop-off facility. */
         CASE
             WHEN rev.ordering_facility_id > 0 AND TRIM(rev.ordering_facility_name) <> ''
@@ -141,7 +141,7 @@ legs AS (
         END AS request_channel,
         rev.broker_status,
 
-        /* Reason: for a lost call, its lost-call reason; otherwise the
+        /* Reason: for a lost call, its lost-call reason, otherwise the
            cancel reason. cancel_reason is kept separately for detail. */
         CASE
             WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0

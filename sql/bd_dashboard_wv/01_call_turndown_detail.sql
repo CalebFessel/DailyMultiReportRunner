@@ -22,18 +22,22 @@ params AS (
         CAST(DATE_FORMAT(CURDATE() - INTERVAL 12 MONTH, '%Y-%m-01') AS DATETIME) AS start_dt,
         CAST(CURDATE() + INTERVAL 1 DAY AS DATETIME)                             AS end_dt,
 
-        /* WV scope: pickup address is in this state ... */
+        /* Scope: pickup address is in this state ... */
         'WV' AS state_code,
         /* ... OR the call's division is one of these cost_centers.id values
            (comma-separated). Leave '' to scope by pickup state only. */
-        ''   AS wv_cost_center_ids,                 /*VERIFY*/
+        ''   AS scope_division_ids,                 /*VERIFY*/
 
         /* Divisions a call can be reported under (cost_centers.id,
-           comma-separated). A unit from any other division (Columbus,
-           Cincinnati, Massillon) does not set the division, and the usual
-           division of a facility or pickup ZIP is picked only from these,
-           so such calls fall back to a WV division. Leave '' to allow any. */
-        '23,29,32,28,35,27,31,37,39' AS wv_division_ids,
+           comma-separated). WV: 23 Morgantown, 29 Charles Town,
+           32 Charleston, 28 Clarksburg, 35 Parkersburg, 27 Berkeley
+           Springs, 31 McDowell, 37 Beckley, 39 Wyoming (round 8).
+           A unit from any other division (for WV: Columbus, Cincinnati,
+           Massillon) does not set the division, and the usual division
+           of a facility or pickup ZIP is picked only from these,
+           so such calls fall back to a division of this state.
+           Leave '' to allow any. */
+        '23,29,32,28,35,27,31,37,39' AS division_ids,
 
         /* Completed = cad_trip_legs_rev.trip_status in these cad_trip_status
            ids: 4 Complete, 5 Validated, 6 Billed, 7 Closed, 8 No Bill. */
@@ -273,7 +277,7 @@ legs AS (
         END AS lost_basis,
 
         p.state_code,
-        p.wv_cost_center_ids
+        p.scope_division_ids
     FROM cad_trip_legs leg
     JOIN cad_trip_legs_rev rev
         ON rev.leg_id = leg.id
@@ -289,8 +293,8 @@ legs AS (
         ON su.id = rev.unit_id
     LEFT JOIN cost_centers unit_cc
         ON unit_cc.id = su.cost_center_id
-       AND (p.wv_division_ids = ''
-            OR FIND_IN_SET(su.cost_center_id, p.wv_division_ids) > 0)
+       AND (p.division_ids = ''
+            OR FIND_IN_SET(su.cost_center_id, p.division_ids) > 0)
     LEFT JOIN cancel_reasons rsn
         ON rsn.cancel_reason_id = rev.canceled_reason_id
     LEFT JOIN cad_lost_call_status lcs
@@ -426,7 +430,7 @@ call_outcomes AS (
             ELSE 'Turndown'
         END AS outcome_raw,
         cl.state_code,
-        cl.wv_cost_center_ids
+        cl.scope_division_ids
     FROM call_legs cl
     LEFT JOIN recurrence_history rh
         ON rh.recurrence_id = cl.recurrence_id
@@ -504,12 +508,12 @@ trip_requests AS (
        AND zd.rn = 1
 ),
 
-/* WV only. */
+/* This state only. */
 wv_requests AS (
     SELECT tr.*
     FROM trip_requests tr
     WHERE tr.pickup_state = tr.state_code
-       OR FIND_IN_SET(tr.division_id, tr.wv_cost_center_ids) > 0
+       OR FIND_IN_SET(tr.division_id, tr.scope_division_ids) > 0
 )
 SELECT
     DATE(r.pickup_time)  AS pickup_date,

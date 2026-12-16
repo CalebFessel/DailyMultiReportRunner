@@ -1,5 +1,13 @@
 # Business Development Dashboard: WV
 
+## How to run
+
+Open `BD_DASHBOARD_WV_RUN_ALL.sql` (West Virginia) or `BD_DASHBOARD_OH_RUN_ALL.sql` (Ohio) in MySQL Workbench or any MySQL 8.0+ client and run the whole script. Each one holds this README as a comment, followed by reports 01–04, and returns four result grids in that order. Both are built from the files below by `build_run_all.py`: after changing this README or any 01–04 file, run `python3 build_run_all.py` so the run-all files pick up the change. Don't edit the run-all files by hand.
+
+The Ohio copy uses the same rules with pickup state `OH`. Until the Ohio division ids are known it lets a call be reported under any division: run `00j_schema_discovery_round10_ohio_divisions.sql`, put the Ohio ids in `STATES` in `build_run_all.py`, and rebuild.
+
+## Files
+
 MySQL queries for the BD dashboard, run against the Lynx TraumaSoft database. Each report file is one self-contained `SELECT` statement with no `SET` variables and no temp tables, so you can paste it straight into a dashboard or BI tool.
 
 | File | Report | Grain |
@@ -13,6 +21,10 @@ MySQL queries for the BD dashboard, run against the Lynx TraumaSoft database. Ea
 | `00g_schema_discovery_round7_calls_workflow.sql` | Round 7 read-only checks: how legs group into trips, calls and recurrences, and which workflow status shows a crew reached the scene | n/a |
 | `00h_schema_discovery_round8_repeats_divisions.sql` | Round 8 read-only checks: recurrence parent trips, the same patient turned down and requested again, lost-call statuses on non-turndown cancellations, and which divisions run WV work | n/a |
 | `00i_schema_discovery_round9_placeholder_patient.sql` | Round 9 read-only check: finds placeholder patient ids to list in `placeholder_patient_ids` | n/a |
+| `00j_schema_discovery_round10_ohio_divisions.sql` | Round 10 read-only check: which divisions run Ohio work, for the Ohio copy's `division_ids` | n/a |
+| `BD_DASHBOARD_WV_RUN_ALL.sql` | The whole WV dashboard in one file: this README plus reports 01–04. Generated, don't edit | four result grids |
+| `BD_DASHBOARD_OH_RUN_ALL.sql` | The same for Ohio (pickup state `OH`). Generated, don't edit | four result grids |
+| `build_run_all.py` | Rebuilds the two run-all files from this README and reports 01–04 | n/a |
 | `01_call_turndown_detail.sql` | Call turndown detail (Turndown + BD Denied) | one row per call |
 | `02_turndowns_by_division_facility.sql` | Turndowns by division and facility, split WC / ALS / BLS | division × facility |
 | `03_turndown_reasons.sql` | Turndown and BD Denied reasons, split WC / ALS / BLS | division × outcome × reason |
@@ -26,8 +38,8 @@ The queries need **MySQL 8.0+** because they use CTEs, and `03` also uses a wind
 |---|---|
 | **Level of service** | Call type (`sched_unit_types.name`): Wheelchair Unit and Vended Call - WC are **WC**; Basic Life Support and Vended Call - BLS are **BLS**; Advanced Life Support is **ALS**. Everything else (CCT, C3IFT, Ambulatory Care, …) is **Other**. Reports 01–03 show only WC, ALS and BLS. Report 04 also has an `Other` column. |
 | **Facility** | The ordering (requesting) facility on the leg. If there isn't one, the pickup facility is used, then the drop-off facility. `facility_role` says which one was used. |
-| **Division** | Cost center of the assigned unit. The schedule's cost center is not used: on WV pickups it is set only on cancelled legs and points at out-of-state divisions (Cincinnati, Sandusky, Indianapolis; round 8, query 5). Most lost calls have no unit, so the next fallback is the facility's usual division: the cost center that ran most of that facility's completed calls in the window. After that comes the pickup ZIP's usual division. Only the WV divisions in `wv_division_ids` count at every step: a Columbus or Cincinnati unit, or a facility or ZIP whose usual division is Massillon, falls through to the next WV choice (6 calls in the first full run). `division_source` in the detail report says which one was used. |
-| **WV only** | Pickup state (`pu_state`) is `WV`. You can also list WV cost center ids in `wv_cost_center_ids` so that WV-division calls picking up across the state line are included. |
+| **Division** | Cost center of the assigned unit. The schedule's cost center is not used: on WV pickups it is set only on cancelled legs and points at out-of-state divisions (Cincinnati, Sandusky, Indianapolis; round 8, query 5). Most lost calls have no unit, so the next fallback is the facility's usual division: the cost center that ran most of that facility's completed calls in the window. After that comes the pickup ZIP's usual division. Only the WV divisions in `division_ids` count at every step: a Columbus or Cincinnati unit, or a facility or ZIP whose usual division is Massillon, falls through to the next WV choice (6 calls in the first full run). `division_source` in the detail report says which one was used. |
+| **WV only** | Pickup state (`pu_state`) is `WV`. You can also list WV cost center ids in `scope_division_ids` so that WV-division calls picking up across the state line are included. |
 | **Call (request)** | What the reports count. A call (`cad_trips.call_id`) is one request for one pickup date, so both legs of a round trip are one call. Each leg links to its call through `cad_trip_legs.trip_id` → `cad_trips`. A recurring (standing order) transport is one call per date. Its series is the recurrence plus its parent trip (`cad_trip_recurrences.parent_trip_id`), which is the first date but carries no `recurrence_id` (round 8: 813 of 816 recurrences). A renewed series, whose parent trip belongs to an older recurrence (179 of 816), joins that older series. Report 01's `recurrence_id` is the series: the oldest recurrence in the chain. Report 01 shows the call's details from one representative leg: its first completed leg, else its first lost leg, else its first leg. |
 | **Completed** | A call with at least one leg whose `trip_status` is 4 Complete, 5 Validated, 6 Billed, 7 Closed or 8 No Bill (`cad_trip_status`). |
 | **Crew reached the patient** | A leg was completed, was cancelled with reason 40 "Canceled on scene" (`on_scene_cancel_reason_ids`), or has an on-scene time. The on-scene time is missing on most cancelled legs, even on-scene cancellations (round 6), and the workflow status history doesn't record the at-scene step (round 7), so the cancel reason is the main signal. |
@@ -42,11 +54,11 @@ The queries need **MySQL 8.0+** because they use CTEs, and `03` also uses a wind
 
 ## Parameters
 
-All the settings are in the `params` CTE at the top of each report file. The `params`, `cancel_reasons` and `trip_requests` blocks are identical across files 01–04, so when you change one, make the same change in the others.
+All the settings are in the `params` CTE at the top of each report file. The run-all files get `state_code` and `division_ids` from `STATES` in `build_run_all.py`; every other setting comes from the report files. The `params`, `cancel_reasons` and `trip_requests` blocks are identical across files 01–04, so when you change one, make the same change in the others.
 
 ## Still to confirm (marked `/*VERIFY*/`)
 
 | Item | Why | Query |
 |---|---|---|
 | Division fallback | Facility / ZIP "usual division" is an estimate for calls with no unit; check that it looks right in report 01 (`division_source`) | n/a |
-| `wv_cost_center_ids` (optional) | Only needed to include WV-division calls that pick up outside WV. The WV divisions are 23 Morgantown, 29 Charles Town, 32 Charleston, 28 Clarksburg, 35 Parkersburg, 27 Berkeley Springs, 31 McDowell, 37 Beckley, 39 Wyoming (round 8, query 5) | Round 8: 5 |
+| `scope_division_ids` (optional) | Only needed to include WV-division calls that pick up outside WV. The WV divisions are 23 Morgantown, 29 Charles Town, 32 Charleston, 28 Clarksburg, 35 Parkersburg, 27 Berkeley Springs, 31 McDowell, 37 Beckley, 39 Wyoming (round 8, query 5) | Round 8: 5 |

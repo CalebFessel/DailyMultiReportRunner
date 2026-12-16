@@ -381,7 +381,7 @@ patient_served AS (
                 counts once, on the series' first call. And no later call
                 for the same patient on the same day was completed.
    A lost BD call is "BD Denied", any other lost call is "Turndown". */
-calls AS (
+call_outcomes AS (
     SELECT
         cl.call_key,
         cl.call_id,
@@ -424,13 +424,33 @@ calls AS (
             ) THEN 'Other'
             WHEN cl.call_bd = 1 THEN 'BD Denied'
             ELSE 'Turndown'
-        END AS outcome,
+        END AS outcome_raw,
         cl.state_code,
         cl.wv_cost_center_ids
     FROM call_legs cl
     LEFT JOIN recurrence_history rh
         ON rh.recurrence_id = cl.recurrence_id
     WHERE cl.call_rn = 1
+),
+
+/* Exact repeats: two or more lost calls for the same facility, pickup
+   time and level of service are one request entered more than once, so
+   only the first (lowest call_id) stays lost. The others become Other.
+   Calls with no facility are left alone. */
+calls AS (
+    SELECT
+        co.*,
+        CASE
+            WHEN co.outcome_raw IN ('Turndown', 'BD Denied')
+             AND co.facility_role <> 'None'
+             AND ROW_NUMBER() OVER (
+                     PARTITION BY co.facility_name, co.pickup_time,
+                                  co.level_of_service,
+                                  co.outcome_raw IN ('Turndown', 'BD Denied')
+                     ORDER BY co.call_id, co.call_key) > 1 THEN 'Other'
+            ELSE co.outcome_raw
+        END AS outcome
+    FROM call_outcomes co
 ),
 
 /* Usual division of each facility / pickup ZIP: the division that ran

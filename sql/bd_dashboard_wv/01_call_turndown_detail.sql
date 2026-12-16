@@ -28,6 +28,13 @@ params AS (
            (comma-separated). Leave '' to scope by pickup state only. */
         ''   AS wv_cost_center_ids,                 /*VERIFY*/
 
+        /* Divisions a call can be reported under (cost_centers.id,
+           comma-separated). A unit from any other division (Columbus,
+           Cincinnati, Massillon) does not set the division, and the usual
+           division of a facility or pickup ZIP is picked only from these,
+           so such calls fall back to a WV division. Leave '' to allow any. */
+        '23,29,32,28,35,27,31,37,39' AS wv_division_ids,
+
         /* Completed = cad_trip_legs_rev.trip_status in these cad_trip_status
            ids: 4 Complete, 5 Validated, 6 Billed, 7 Closed, 8 No Bill. */
         '4,5,6,7,8'   AS completed_trip_statuses,
@@ -282,6 +289,8 @@ legs AS (
         ON su.id = rev.unit_id
     LEFT JOIN cost_centers unit_cc
         ON unit_cc.id = su.cost_center_id
+       AND (p.wv_division_ids = ''
+            OR FIND_IN_SET(su.cost_center_id, p.wv_division_ids) > 0)
     LEFT JOIN cancel_reasons rsn
         ON rsn.cancel_reason_id = rev.canceled_reason_id
     LEFT JOIN cad_lost_call_status lcs

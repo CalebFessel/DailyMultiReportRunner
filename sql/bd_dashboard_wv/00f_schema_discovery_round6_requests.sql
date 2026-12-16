@@ -170,11 +170,11 @@ LIMIT 200;
 
 
 /* 7. Did a crew reach the scene on cancelled legs, last 12 months?
-      "Canceled on scene" (reason 33) is the check: if the on-scene
+      "Canceled on scene" (reason 40) is the check: if the on-scene
       time is reliable, nearly all of those have it. */
 SELECT
     CASE
-        WHEN rev.canceled_reason_id = 33 THEN 'Cancel reason 33 Canceled on scene'
+        WHEN rev.canceled_reason_id = 40 THEN 'Cancel reason 40 Canceled on scene'
         WHEN COALESCE(rev.lost_call_status, '') IN ('1', '2', '3', '4') THEN 'Lost-call status'
         WHEN FIND_IN_SET(rev.canceled_reason_id,
                '144,41,113,120,51,121,122,100,127,45,50,137,69,135,136,56,93,143,145,124,125,130,131') > 0

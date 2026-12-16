@@ -25,12 +25,11 @@ The queries need **MySQL 8.0+** because they use CTEs, and `03` also uses a wind
 | **Division** | Cost center of the assigned unit, else of the leg's schedule. Most lost calls have neither (~90%), so the next fallback is the facility's usual division: the cost center that ran most of that facility's completed calls in the window. After that comes the pickup ZIP's usual division. `division_source` in the detail report says which one was used. |
 | **WV only** | Pickup state (`pu_state`) is `WV`. You can also list WV cost center ids in `wv_cost_center_ids` so that WV-division calls picking up across the state line are included. |
 | **Completed** | `trip_status` is 4 Complete, 5 Validated, 6 Billed, 7 Closed or 8 No Bill (`cad_trip_status`). |
-| **Lost call** | `lost_call_status` 1–4. Every lost call has trip status -1 Cancelled. Ordinary cancellations (no lost-call status) are not counted. |
 | **BD call** | A trip that a facility requested through the request portal: the leg has a row in `bd_trip_legs`. All 29,275 rows match a trip leg, and BD calls are 6.5–11.7% of legs each month. The trip table's own portal flags (`request_type`, `tripviewer_schedule`) are never set. Shown as `request_channel` = `BD (Portal)`. |
-| **Lost call** | A call with a lost-call status (1-4), **or** a cancelled call (trip_status -1) whose cancel reason id is in `lost_cancel_reason_ids`: reasons that mean we could not or would not do the transport (no capacity / referred out, requester declined our ETA, equipment, unsafe or impractical, insurance). Report 01's `lost_basis` column shows which rule counted each call. |
+| **Lost call** | A call with a lost-call status (1-4), **or** a cancelled call (trip_status -1) whose cancel reason id is in `lost_cancel_reason_ids`: reasons that mean we could not or would not do the transport (no capacity / referred out, requester declined our ETA, equipment, unsafe or impractical, insurance). Confirmed with the business on 2026-12-16, including the ETA-declined and insurance reasons. Reason 41 "Turndown/lost call" is already flagged with a lost-call status on 94% of calls, and those calls count once. Report 01's `lost_basis` column shows which rule counted each call. |
 | **Turndown** | A lost call that is not a BD Denied call. |
 | **BD Denied** | A lost call that came in through the request portal (BD call). Only 96 BD calls in 12 months had a lost-call status, against 3,562 plain cancellations, so most denials are recorded as cancellations with a reason. |
-| **Reason** | For a lost call, its lost-call reason (`cad_lost_call_status`): Facility unable to accept ETA, Crew Unavailable, Insurance Issue, or Bariatric Patient. The detail report also shows the cancel reason (`cad_trip_cancel_reason`, falling back to the free-text `canceled_reason`). |
+| **Reason** | For a call with a lost-call status, its lost-call reason (`cad_lost_call_status`): Facility unable to accept ETA, Crew Unavailable, Insurance Issue, or Bariatric Patient. For a call counted by its cancel reason, the cancel reason. So ETA declines appear under two names: "Facility unable to accept ETA" and "Requester / Patient unable to accept the eta". The detail report also shows the cancel reason (`cad_trip_cancel_reason`, falling back to the free-text `canceled_reason`). |
 | **Lost calls / lost %** | Turndown + BD Denied, as a share of all requests (completed + lost). |
 | **Capture %** | Completed as a share of all requests. |
 | **Date window** | Based on pickup time. It runs from the first day of the month 12 months ago through today, so the current month is partial; report 04 flags it with `is_partial_month`. |
@@ -43,6 +42,5 @@ All the settings are in the `params` CTE at the top of each report file. The `pa
 
 | Item | Why | Query |
 |---|---|---|
-| `lost_cancel_reason_ids` | Set from round 5. Confirm the list, mainly whether "requester declined ETA" (127, 45, 50, 137, 69) and insurance (130, 131) should count as lost, and whether reason 41 "Turndown/lost call" overlaps calls already flagged with a lost-call status | Round 5: 1 |
 | Division fallback | Facility / ZIP "usual division" is an estimate for calls with no unit; check that it looks right in report 01 (`division_source`) | n/a |
 | `wv_cost_center_ids` (optional) | Only needed to include WV-division calls that pick up outside WV | Round 2: 8 |

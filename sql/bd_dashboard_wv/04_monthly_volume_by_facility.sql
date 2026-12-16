@@ -75,8 +75,8 @@ params AS (
            after the lost call, so the re-request was served. Patient ids
            that are placeholders shared by unrelated calls never link two
            calls. Round 9 (12 months): 29724 has 4,523 calls from 797
-           facilities, up to 57 a day; 118332 has 3,502 from 762, up to 43;
-           69199 has 118 from 73, up to 12; 78539 has 71 from 24, up to 7.
+           facilities, up to 57 a day. 118332 has 3,502 from 762, up to 43.
+           69199 has 118 from 73, up to 12. 78539 has 71 from 24, up to 7.
            Listing a real patient here only keeps their turndowns counted. */
         '29724,118332,69199,78539' AS placeholder_patient_ids,
 

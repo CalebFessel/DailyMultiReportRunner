@@ -1,9 +1,13 @@
 /* =====================================================================
    BD DASHBOARD (WV) - 01 CALL TURNDOWN DETAIL
    ---------------------------------------------------------------------
-   One row per turned-down or BD-denied trip leg, WV only, levels of
+   One row per turned-down or BD-denied call, WV only, levels of
    service WC / ALS / BLS. Use this as the drill-through behind the
    summary tiles.
+   Counts are calls (requests), not trip legs: both legs of a round trip
+   are one call. A call is lost only if no crew reached the patient. A
+   recurring transport that ran at least once has no lost calls, and one
+   that never ran counts as one lost call.
    Run the 00 discovery scripts first and fix every name marked VERIFY.
    Requires MySQL 8.0+ (CTEs).
    ===================================================================== */
@@ -54,6 +58,10 @@ params AS (
         '144,41,113,120,51,121,122,100,127,45,50,137,69,135,136,56,93,143,145,124,125,130,131'
                       AS lost_cancel_reason_ids,
 
+        /* A crew reached the patient on a cancelled leg with these cancel
+           reasons (40 Canceled on scene), so the call is not lost. */
+        '40'          AS on_scene_cancel_reason_ids,
+
         /* 1 = keep soft-deleted legs. Only 14 lost calls in 12 months are
            soft-deleted (round 2, query 3), so the default leaves them out. */
         0             AS include_deleted
@@ -73,14 +81,25 @@ bd_legs AS (
 ),
 
 /* ---------------------------------------------------------------------
-   One row per trip leg (current revision) with everything the BD
-   reports need. Identical in files 01-04: when you change it, make the
-   same change in the other files.
+   One row per trip leg (current revision) in the window. Everything
+   from here to wv_requests is identical in files 01-04: when you change
+   it, make the same change in the other files.
    --------------------------------------------------------------------- */
 legs AS (
     SELECT
         leg.id                                   AS leg_id,
         leg.run_number,
+        leg.trip_id,
+        NULLIF(t.call_id, 0)                     AS call_id,
+        NULLIF(t.recurrence_id, 0)               AS recurrence_id,
+        /* The call is the request: one pickup date, both legs of a round
+           trip. A recurring transport is one call per date, all sharing
+           one recurrence_id. */
+        CASE
+            WHEN t.call_id > 0   THEN CONCAT('C', t.call_id)
+            WHEN leg.trip_id > 0 THEN CONCAT('T', leg.trip_id)
+            ELSE CONCAT('L', leg.id)
+        END                                      AS call_key,
         rev.pickup_time,
         DATE(DATE_FORMAT(rev.pickup_time, '%Y-%m-01')) AS month_start,
         rev.last_status_id,
@@ -149,24 +168,21 @@ legs AS (
         END AS reason,
         COALESCE(NULLIF(rsn.reason, ''), NULLIF(TRIM(rev.canceled_reason), '')) AS cancel_reason,
 
-        CASE
-            WHEN FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0
-                THEN 'Completed'
-            WHEN (bd.leg_id IS NOT NULL
-                  OR FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
-                  OR rev.tripviewer_schedule = 1)
-             AND (FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
-                  OR (rev.trip_status = -1
-                      AND FIND_IN_SET(rev.canceled_reason_id, p.lost_cancel_reason_ids) > 0))
-                THEN 'BD Denied'
-            WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
-              OR (rev.trip_status = -1
-                  AND FIND_IN_SET(rev.canceled_reason_id, p.lost_cancel_reason_ids) > 0)
-                THEN 'Turndown'
-            ELSE 'Other'
-        END AS outcome,
+        /* Leg flags, 1 or 0. */
+        COALESCE(FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0, 0) AS is_completed,
+        /* A crew reached the patient: the leg was completed, was cancelled
+           with an on-scene reason, or has an on-scene time. */
+        COALESCE(FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0
+                 OR FIND_IN_SET(rev.canceled_reason_id, p.on_scene_cancel_reason_ids) > 0
+                 OR rev.at_scene_time > '2000-01-01', 0)                         AS is_reached,
+        COALESCE(FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
+                 OR (rev.trip_status = -1
+                     AND FIND_IN_SET(rev.canceled_reason_id, p.lost_cancel_reason_ids) > 0), 0) AS is_lost,
+        COALESCE(bd.leg_id IS NOT NULL
+                 OR FIND_IN_SET(rev.request_type, p.bd_request_types) > 0
+                 OR rev.tripviewer_schedule = 1, 0)                              AS is_bd,
 
-        /* Which rule made it a lost call. */
+        /* Which rule made the leg a lost leg. */
         CASE
             WHEN FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0 THEN NULL
             WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0  THEN 'Lost-call status'
@@ -182,6 +198,8 @@ legs AS (
         ON rev.leg_id = leg.id
        AND rev.rev = leg.rev
     CROSS JOIN params p
+    LEFT JOIN cad_trips t
+        ON t.id = leg.trip_id
     LEFT JOIN sched_unit_types ut
         ON ut.id = rev.calltype_id
     LEFT JOIN sched_units su
@@ -203,8 +221,111 @@ legs AS (
       AND rev.pickup_time <  p.end_dt
 ),
 
+/* Every leg, at any date, of the recurring transports that have a leg in
+   the window. A recurring transport was accepted if a crew reached the
+   patient on any of its legs. first_call_id is the call of its first leg. */
+recurrence_legs AS (
+    SELECT
+        t.recurrence_id,
+        NULLIF(t.call_id, 0) AS call_id,
+        leg.id               AS leg_id,
+        rev.pickup_time,
+        COALESCE(FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0
+                 OR FIND_IN_SET(rev.canceled_reason_id, p.on_scene_cancel_reason_ids) > 0
+                 OR rev.at_scene_time > '2000-01-01', 0) AS is_reached
+    FROM (SELECT DISTINCT l.recurrence_id FROM legs l WHERE l.recurrence_id IS NOT NULL) wr
+    JOIN cad_trips t
+        ON t.recurrence_id = wr.recurrence_id
+    JOIN cad_trip_legs leg
+        ON leg.trip_id = t.id
+    JOIN cad_trip_legs_rev rev
+        ON rev.leg_id = leg.id
+       AND rev.rev = leg.rev
+    CROSS JOIN params p
+    WHERE (rev.deleted = 0 OR p.include_deleted = 1)
+),
+recurrence_history AS (
+    SELECT
+        x.recurrence_id,
+        MAX(x.is_reached)                            AS ever_reached,
+        MAX(CASE WHEN x.rn = 1 THEN x.call_id END)   AS first_call_id
+    FROM (
+        SELECT rl.*,
+               ROW_NUMBER() OVER (PARTITION BY rl.recurrence_id
+                                  ORDER BY rl.pickup_time, rl.leg_id) AS rn
+        FROM recurrence_legs rl
+    ) x
+    GROUP BY x.recurrence_id
+),
+
+/* Call-level flags on every leg, and the leg that represents the call:
+   its first completed leg, else its first lost leg, else its first leg. */
+call_legs AS (
+    SELECT
+        l.*,
+        MAX(l.is_completed) OVER w AS call_completed,
+        MAX(l.is_reached)   OVER w AS call_reached,
+        MAX(l.is_lost)      OVER w AS call_lost,
+        MAX(l.is_bd)        OVER w AS call_bd,
+        COUNT(*)            OVER w AS legs_in_call,
+        ROW_NUMBER() OVER (PARTITION BY l.call_key
+                           ORDER BY l.is_completed DESC, l.is_lost DESC,
+                                    l.pickup_time, l.leg_id) AS call_rn
+    FROM legs l
+    WINDOW w AS (PARTITION BY l.call_key)
+),
+
+/* One row per call (request) with its outcome.
+   Completed  = a leg was completed.
+   Lost       = a leg was lost and no crew reached the patient on any leg
+                of the call. For a recurring transport: no crew reached
+                the patient on any leg of the whole series, and then it
+                counts once, on the series' first call.
+   A lost BD call is "BD Denied", any other lost call is "Turndown". */
+calls AS (
+    SELECT
+        cl.call_key,
+        cl.call_id,
+        cl.recurrence_id,
+        cl.legs_in_call,
+        cl.leg_id,
+        cl.run_number,
+        cl.pickup_time,
+        cl.month_start,
+        cl.last_status_id,
+        cl.trip_status,
+        cl.lost_call_status,
+        cl.call_type,
+        cl.level_of_service,
+        cl.facility_name,
+        cl.facility_role,
+        cl.pickup_state,
+        cl.direct_division_id,
+        cl.direct_division,
+        cl.pickup_zip,
+        CASE WHEN cl.call_bd = 1 THEN 'BD (Portal)' ELSE cl.request_channel END AS request_channel,
+        cl.broker_status,
+        cl.reason,
+        cl.cancel_reason,
+        cl.lost_basis,
+        CASE
+            WHEN cl.call_completed = 1 THEN 'Completed'
+            WHEN cl.call_lost = 0 OR cl.call_reached = 1 THEN 'Other'
+            WHEN rh.recurrence_id IS NOT NULL
+             AND (rh.ever_reached = 1 OR NOT (cl.call_id <=> rh.first_call_id)) THEN 'Other'
+            WHEN cl.call_bd = 1 THEN 'BD Denied'
+            ELSE 'Turndown'
+        END AS outcome,
+        cl.state_code,
+        cl.wv_cost_center_ids
+    FROM call_legs cl
+    LEFT JOIN recurrence_history rh
+        ON rh.recurrence_id = cl.recurrence_id
+    WHERE cl.call_rn = 1
+),
+
 /* Usual division of each facility / pickup ZIP: the division that ran
-   most of its completed calls in the window. */
+   most of its completed legs in the window. */
 facility_division AS (
     SELECT
         l.facility_name,
@@ -213,7 +334,7 @@ facility_division AS (
         ROW_NUMBER() OVER (PARTITION BY l.facility_name
                            ORDER BY COUNT(*) DESC, l.direct_division_id) AS rn
     FROM legs l
-    WHERE l.outcome = 'Completed'
+    WHERE l.is_completed = 1
       AND l.direct_division_id IS NOT NULL
       AND l.facility_role <> 'None'
     GROUP BY l.facility_name, l.direct_division_id
@@ -226,7 +347,7 @@ zip_division AS (
         ROW_NUMBER() OVER (PARTITION BY l.pickup_zip
                            ORDER BY COUNT(*) DESC, l.direct_division_id) AS rn
     FROM legs l
-    WHERE l.outcome = 'Completed'
+    WHERE l.is_completed = 1
       AND l.direct_division_id IS NOT NULL
       AND l.pickup_zip <> ''
     GROUP BY l.pickup_zip, l.direct_division_id
@@ -235,22 +356,22 @@ zip_division AS (
 /* Final division: direct, else facility's usual, else pickup ZIP's usual. */
 trip_requests AS (
     SELECT
-        l.*,
-        COALESCE(l.direct_division_id, fd.division_id, zd.division_id) AS division_id,
-        COALESCE(l.direct_division, fd.division, zd.division, 'No Division Assigned') AS division,
+        c.*,
+        COALESCE(c.direct_division_id, fd.division_id, zd.division_id) AS division_id,
+        COALESCE(c.direct_division, fd.division, zd.division, 'No Division Assigned') AS division,
         CASE
-            WHEN l.direct_division_id IS NOT NULL THEN 'Unit / schedule'
+            WHEN c.direct_division_id IS NOT NULL THEN 'Unit / schedule'
             WHEN fd.division_id IS NOT NULL       THEN 'Facility usual'
             WHEN zd.division_id IS NOT NULL       THEN 'Pickup ZIP usual'
             ELSE 'None'
         END AS division_source
-    FROM legs l
+    FROM calls c
     LEFT JOIN facility_division fd
-        ON fd.facility_name = l.facility_name
+        ON fd.facility_name = c.facility_name
        AND fd.rn = 1
-       AND l.facility_role <> 'None'
+       AND c.facility_role <> 'None'
     LEFT JOIN zip_division zd
-        ON zd.pickup_zip = l.pickup_zip
+        ON zd.pickup_zip = c.pickup_zip
        AND zd.rn = 1
 ),
 
@@ -278,8 +399,11 @@ SELECT
     COALESCE(r.reason, 'No Reason Recorded') AS reason,
     r.cancel_reason,
     r.broker_status,
+    r.call_id,
+    r.recurrence_id,
+    r.legs_in_call,
     r.run_number,
-    r.leg_id,
+    r.leg_id,                                    /* the leg that represents the call */
     r.trip_status,
     r.last_status_id,
     r.lost_call_status

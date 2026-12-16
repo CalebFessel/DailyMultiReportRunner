@@ -4,16 +4,16 @@
    Round 4: only 96 BD (portal) calls in 12 months ended as lost calls,
    but 3,562 were cancelled with no lost-call status. Denied portal
    requests are probably among those cancellations. This round lists
-   their cancel reasons so the denial reasons can be picked for
-   bd_denied_cancel_reason_ids.
+   their cancel reasons so the lost-call reasons can be picked for
+   lost_cancel_reason_ids (used for Turndown and BD Denied alike).
    Lookup text and counts only; nothing here returns patient data or
    writes to the database.
    ===================================================================== */
 
 
 /* 1. Cancel reasons on cancelled calls, last 12 months: BD vs. other.
-      Put the ids that mean "we denied the request" (not "the facility
-      cancelled it") into bd_denied_cancel_reason_ids. */
+      Put the ids that mean "we could not or would not do it" (not "the
+      facility or patient cancelled it") into lost_cancel_reason_ids. */
 SELECT
     rev.canceled_reason_id,
     COALESCE(NULLIF(TRIM(cr.reason), ''), '(no reason id)') AS cancel_reason,

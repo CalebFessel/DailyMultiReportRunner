@@ -41,12 +41,18 @@ params AS (
            tripviewer_schedule = 1 (both unused in the last 12 months). */
         'tripviewer'  AS bd_request_types,
 
-        /* BD Denied = a BD call that is a lost call, or a cancelled BD call
-           (trip_status -1) whose canceled_reason_id is in this list
-           (cad_trip_cancel_reason ids, comma-separated, no spaces). Pick
-           the ids from 00e round 5, query 1. Any other lost call is a
-           "Turndown". */
-        ''            AS bd_denied_cancel_reason_ids,   /*VERIFY*/
+        /* Also lost: a cancelled call (trip_status -1) whose cancel reason
+           means we could not or would not do the transport
+           (cad_trip_cancel_reason ids, comma-separated, no spaces):
+             capacity / referred out  144 41 113 120 51 121 122 100
+             requester declined ETA   127 45 50 137 69
+             equipment / vehicle      135 136 56 93
+             unsafe / impractical     143 145 124 125
+             insurance                130 131
+           Patient- or facility-driven cancellations are left out.
+           A lost BD call is "BD Denied"; any other lost call is "Turndown". */
+        '144,41,113,120,51,121,122,100,127,45,50,137,69,135,136,56,93,143,145,124,125,130,131'
+                      AS lost_cancel_reason_ids,
 
         /* 1 = keep soft-deleted legs. Only 14 lost calls in 12 months are
            soft-deleted (round 2, query 3), so the default leaves them out. */
@@ -151,12 +157,23 @@ legs AS (
                   OR rev.tripviewer_schedule = 1)
              AND (FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
                   OR (rev.trip_status = -1
-                      AND FIND_IN_SET(rev.canceled_reason_id, p.bd_denied_cancel_reason_ids) > 0))
+                      AND FIND_IN_SET(rev.canceled_reason_id, p.lost_cancel_reason_ids) > 0))
                 THEN 'BD Denied'
             WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0
+              OR (rev.trip_status = -1
+                  AND FIND_IN_SET(rev.canceled_reason_id, p.lost_cancel_reason_ids) > 0)
                 THEN 'Turndown'
             ELSE 'Other'
         END AS outcome,
+
+        /* Which rule made it a lost call. */
+        CASE
+            WHEN FIND_IN_SET(rev.trip_status, p.completed_trip_statuses) > 0 THEN NULL
+            WHEN FIND_IN_SET(rev.lost_call_status, p.lost_call_statuses) > 0  THEN 'Lost-call status'
+            WHEN rev.trip_status = -1
+             AND FIND_IN_SET(rev.canceled_reason_id, p.lost_cancel_reason_ids) > 0 THEN 'Cancel reason'
+            ELSE NULL
+        END AS lost_basis,
 
         p.state_code,
         p.wv_cost_center_ids
@@ -256,6 +273,7 @@ SELECT
     r.level_of_service,
     r.call_type,
     r.outcome,                                   /* Turndown | BD Denied */
+    r.lost_basis,                                /* Lost-call status | Cancel reason */
     r.request_channel,
     COALESCE(r.reason, 'No Reason Recorded') AS reason,
     r.cancel_reason,

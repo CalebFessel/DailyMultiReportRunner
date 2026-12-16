@@ -27,8 +27,9 @@ The queries need **MySQL 8.0+** because they use CTEs, and `03` also uses a wind
 | **Completed** | `trip_status` is 4 Complete, 5 Validated, 6 Billed, 7 Closed or 8 No Bill (`cad_trip_status`). |
 | **Lost call** | `lost_call_status` 1–4. Every lost call has trip status -1 Cancelled. Ordinary cancellations (no lost-call status) are not counted. |
 | **BD call** | A trip that a facility requested through the request portal: the leg has a row in `bd_trip_legs`. All 29,275 rows match a trip leg, and BD calls are 6.5–11.7% of legs each month. The trip table's own portal flags (`request_type`, `tripviewer_schedule`) are never set. Shown as `request_channel` = `BD (Portal)`. |
+| **Lost call** | A call with a lost-call status (1-4), **or** a cancelled call (trip_status -1) whose cancel reason id is in `lost_cancel_reason_ids`: reasons that mean we could not or would not do the transport (no capacity / referred out, requester declined our ETA, equipment, unsafe or impractical, insurance). Report 01's `lost_basis` column shows which rule counted each call. |
 | **Turndown** | A lost call that is not a BD Denied call. |
-| **BD Denied** | A BD call that is a lost call, **or** a cancelled BD call whose cancel reason id is in `bd_denied_cancel_reason_ids`. Only 96 BD calls in 12 months were lost calls, against 3,562 plain cancellations, so most denials are probably recorded as cancellations. |
+| **BD Denied** | A lost call that came in through the request portal (BD call). Only 96 BD calls in 12 months had a lost-call status, against 3,562 plain cancellations, so most denials are recorded as cancellations with a reason. |
 | **Reason** | For a lost call, its lost-call reason (`cad_lost_call_status`): Facility unable to accept ETA, Crew Unavailable, Insurance Issue, or Bariatric Patient. The detail report also shows the cancel reason (`cad_trip_cancel_reason`, falling back to the free-text `canceled_reason`). |
 | **Lost calls / lost %** | Turndown + BD Denied, as a share of all requests (completed + lost). |
 | **Capture %** | Completed as a share of all requests. |
@@ -42,6 +43,6 @@ All the settings are in the `params` CTE at the top of each report file. The `pa
 
 | Item | Why | Query |
 |---|---|---|
-| `bd_denied_cancel_reason_ids` | Which cancel reasons mean the request was denied (not cancelled by the facility). Until it's set, BD Denied counts only the 96 BD lost calls | Round 5: 1 |
+| `lost_cancel_reason_ids` | Set from round 5. Confirm the list, mainly whether "requester declined ETA" (127, 45, 50, 137, 69) and insurance (130, 131) should count as lost, and whether reason 41 "Turndown/lost call" overlaps calls already flagged with a lost-call status | Round 5: 1 |
 | Division fallback | Facility / ZIP "usual division" is an estimate for calls with no unit; check that it looks right in report 01 (`division_source`) | n/a |
 | `wv_cost_center_ids` (optional) | Only needed to include WV-division calls that pick up outside WV | Round 2: 8 |

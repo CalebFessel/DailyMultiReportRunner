@@ -9,6 +9,7 @@ MySQL queries for the BD dashboard, run against the Lynx TraumaSoft database. Ea
 | `00c_schema_discovery_round3_portal.sql` | Round 3 read-only checks: where request-portal (BD) requests and denials are stored | n/a |
 | `00d_schema_discovery_round4_bd.sql` | Round 4 read-only checks: confirm `bd_trip_legs` marks portal (BD) calls | n/a |
 | `00e_schema_discovery_round5_bd_denied.sql` | Round 5 read-only checks: cancel reasons on cancelled BD calls, to define BD Denied | n/a |
+| `00f_schema_discovery_round6_requests.sql` | Round 6 read-only checks: which column groups legs into one request, and whether the on-scene time is reliable on cancelled legs | n/a |
 | `01_call_turndown_detail.sql` | Call turndown detail (Turndown + BD Denied) | one row per trip leg |
 | `02_turndowns_by_division_facility.sql` | Turndowns by division and facility, split WC / ALS / BLS | division × facility |
 | `03_turndown_reasons.sql` | Turndown and BD Denied reasons, split WC / ALS / BLS | division × outcome × reason |

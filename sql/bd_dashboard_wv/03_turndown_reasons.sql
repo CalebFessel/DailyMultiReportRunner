@@ -68,6 +68,13 @@ params AS (
            or time is incorrect, 119 Time/date of the appointment changed. */
         '126,58,118,119' AS not_lost_cancel_reason_ids,
 
+        /* Not lost either: we completed another call for the same patient
+           (cad_trips.patient_id) on the same pickup date, created at or
+           after the lost call, so the re-request was served. List here the
+           patient ids that are placeholders shared by unrelated calls
+           (round 9, query 1), so they never link two calls. */
+        ''            AS placeholder_patient_ids,               /*VERIFY*/
+
         /* 1 = keep soft-deleted legs. Only 14 lost calls in 12 months are
            soft-deleted (round 2, query 3), so the default leaves them out. */
         0             AS include_deleted
@@ -144,6 +151,12 @@ legs AS (
         leg.trip_id,
         NULLIF(t.call_id, 0)                     AS call_id,
         ts.series_id                             AS recurrence_id,
+        CASE
+            WHEN t.patient_id > 0
+             AND NOT FIND_IN_SET(t.patient_id, p.placeholder_patient_ids) > 0
+                THEN t.patient_id
+        END                                      AS patient_id,
+        leg.created                              AS leg_created,
         /* The call is the request: one pickup date, both legs of a round
            trip. A recurring transport is one call per date, all in one
            series (recurrence_id here is the series, see trip_series). */
@@ -326,6 +339,8 @@ call_legs AS (
         MAX(l.is_lost)      OVER w AS call_lost,
         MAX(l.is_bd)        OVER w AS call_bd,
         COUNT(*)            OVER w AS legs_in_call,
+        MIN(l.patient_id)   OVER w AS call_patient_id,
+        MIN(l.leg_created)  OVER w AS call_created,
         ROW_NUMBER() OVER (PARTITION BY l.call_key
                            ORDER BY l.is_completed DESC, l.is_lost DESC,
                                     l.pickup_time, l.leg_id) AS call_rn
@@ -333,12 +348,26 @@ call_legs AS (
     WINDOW w AS (PARTITION BY l.call_key)
 ),
 
+/* Completed calls by patient and pickup date, for the re-request rule. */
+patient_served AS (
+    SELECT
+        cl.call_key,
+        cl.call_patient_id      AS patient_id,
+        DATE(cl.pickup_time)    AS pickup_date,
+        cl.call_created
+    FROM call_legs cl
+    WHERE cl.call_rn = 1
+      AND cl.call_completed = 1
+      AND cl.call_patient_id IS NOT NULL
+),
+
 /* One row per call (request) with its outcome.
    Completed  = a leg was completed.
    Lost       = a leg was lost and no crew reached the patient on any leg
                 of the call. For a recurring transport: no crew reached
                 the patient on any leg of the whole series, and then it
-                counts once, on the series' first call.
+                counts once, on the series' first call. And no later call
+                for the same patient on the same day was completed.
    A lost BD call is "BD Denied", any other lost call is "Turndown". */
 calls AS (
     SELECT
@@ -371,6 +400,16 @@ calls AS (
             WHEN cl.call_lost = 0 OR cl.call_reached = 1 THEN 'Other'
             WHEN rh.recurrence_id IS NOT NULL
              AND (rh.ever_reached = 1 OR NOT (cl.call_id <=> rh.first_call_id)) THEN 'Other'
+            WHEN EXISTS (
+                SELECT 1
+                FROM patient_served ps
+                WHERE ps.patient_id = cl.call_patient_id
+                  AND ps.pickup_date = DATE(cl.pickup_time)
+                  AND ps.call_key <> cl.call_key
+                  AND (ps.call_created >= cl.call_created
+                       OR ps.call_created IS NULL
+                       OR cl.call_created IS NULL)
+            ) THEN 'Other'
             WHEN cl.call_bd = 1 THEN 'BD Denied'
             ELSE 'Turndown'
         END AS outcome,

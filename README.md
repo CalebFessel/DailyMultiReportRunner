@@ -135,6 +135,10 @@ For each report category, an append workbook in `APPEND_DIR` accumulates snapsho
 - `Daily_UHU_By_Cost_Center_APPEND.xlsx`  
 - `Daily_UHU_By_Shift_Profile_APPEND.xlsx`  
 
+### Business Development Dashboard (WV)
+
+Standalone SQL for the BD dashboard lives in [`sql/bd_dashboard_wv/`](sql/bd_dashboard_wv/README.md). It covers call turndowns and BD Denied calls by level of service (WC / ALS / BLS), facility, division and reason, plus monthly volume by facility. The runner does not execute these queries yet.
+
 ---
 
 ## How the Window Works

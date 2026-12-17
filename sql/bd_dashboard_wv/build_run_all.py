@@ -34,14 +34,23 @@ STATES = {
     },
     "OH": {
         "name": "Ohio",
-        # Empty = any division. Fill in from 00j (round 10) results.
-        "division_ids": "",
+        # Round 10 (00j): divisions whose units ran Ohio pickups in the last
+        # 12 months, completed legs in brackets: 12 Cincinnati (24,853),
+        # 11 Massillon (15,282), 13 Columbus (7,708), 14 Sandusky (6,656),
+        # 19 Dayton (5,998), 15 Toledo (3,869), 24 Parma Heights (2,945),
+        # 21 Shelby (2,787), 30 Boardman (2,116), 40 Newark (100).
+        # Left out: 35 Parkersburg (92, a WV division), 34 Salem (3, state
+        # not confirmed), and strays with 6 or fewer (Charleston,
+        # Clarksburg, Berkeley Springs, CPR, Indianapolis, Sellersburg).
+        "division_ids": "12,11,13,14,19,15,24,21,30,40",
         "note": (
             "OHIO COPY. Same rules and settings as the WV dashboard, with "
-            "pickup state OH. division_ids is empty, so a call can be "
-            "reported under any division, until the Ohio division ids are "
-            "known: run 00j_schema_discovery_round10_ohio_divisions.sql, put "
-            "the Ohio ids in STATES in build_run_all.py and rebuild. The "
+            "pickup state OH and the Ohio divisions: 12 Cincinnati, "
+            "11 Massillon, 13 Columbus, 14 Sandusky, 19 Dayton, 15 Toledo, "
+            "24 Parma Heights, 21 Shelby, 30 Boardman, 40 Newark (round 10). "
+            "A unit from any other division, such as Parkersburg, does not "
+            "set the division, so its calls fall back to an Ohio division. "
+            "The "
             "definitions below were written and checked on WV data, so the "
             "counts quoted in them are WV results, and WV in them means the "
             "state of this copy."

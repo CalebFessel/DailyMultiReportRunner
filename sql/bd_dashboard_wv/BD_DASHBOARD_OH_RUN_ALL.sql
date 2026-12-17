@@ -21,17 +21,18 @@
    From the command line: mysql -h HOST -u USER -p DATABASE <
    BD_DASHBOARD_OH_RUN_ALL.sql > dashboard_OH.tsv
 
-   Settings for this copy: pickup state OH, division_ids ''. All other
-   settings are in the params block at the top of each report below and are
-   the same in all four.
+   Settings for this copy: pickup state OH, division_ids
+   '12,11,13,14,19,15,24,21,30,40'. All other settings are in the params
+   block at the top of each report below and are the same in all four.
 
    OHIO COPY. Same rules and settings as the WV dashboard, with pickup state
-   OH. division_ids is empty, so a call can be reported under any division,
-   until the Ohio division ids are known: run
-   00j_schema_discovery_round10_ohio_divisions.sql, put the Ohio ids in
-   STATES in build_run_all.py and rebuild. The definitions below were
-   written and checked on WV data, so the counts quoted in them are WV
-   results, and WV in them means the state of this copy.
+   OH and the Ohio divisions: 12 Cincinnati, 11 Massillon, 13 Columbus, 14
+   Sandusky, 19 Dayton, 15 Toledo, 24 Parma Heights, 21 Shelby, 30 Boardman,
+   40 Newark (round 10). A unit from any other division, such as
+   Parkersburg, does not set the division, so its calls fall back to an Ohio
+   division. The definitions below were written and checked on WV data, so
+   the counts quoted in them are WV results, and WV in them means the state
+   of this copy.
 
 =========================================================================
 
@@ -50,10 +51,14 @@
    this README or any 01-04 file, run `python3 build_run_all.py` so the
    run-all files pick up the change. Don't edit the run-all files by hand.
 
-   The Ohio copy uses the same rules with pickup state `OH`. Until the Ohio
-   division ids are known it lets a call be reported under any division: run
-   `00j_schema_discovery_round10_ohio_divisions.sql`, put the Ohio ids in
-   `STATES` in `build_run_all.py`, and rebuild.
+   The Ohio copy uses the same rules with pickup state `OH` and only Ohio
+   divisions: 12 Cincinnati, 11 Massillon, 13 Columbus, 14 Sandusky, 19
+   Dayton, 15 Toledo, 24 Parma Heights, 21 Shelby, 30 Boardman, 40 Newark.
+   These are the divisions whose units ran Ohio pickups in the last 12
+   months (round 10, `00j`). Parkersburg (92 completed Ohio legs, a WV
+   division), Salem (3, state not confirmed) and a few strays with 6 or
+   fewer are left out, so their Ohio calls fall back to an Ohio division. To
+   change the list, edit `STATES` in `build_run_all.py` and rebuild.
 
 
    FILES
@@ -281,7 +286,7 @@ params AS (
            of a facility or pickup ZIP is picked only from these,
            so such calls fall back to a division of this state.
            Leave '' to allow any. */
-        '' AS division_ids,
+        '12,11,13,14,19,15,24,21,30,40' AS division_ids,
 
         /* Completed = cad_trip_legs_rev.trip_status in these cad_trip_status
            ids: 4 Complete, 5 Validated, 6 Billed, 7 Closed, 8 No Bill. */
@@ -836,7 +841,7 @@ params AS (
            of a facility or pickup ZIP is picked only from these,
            so such calls fall back to a division of this state.
            Leave '' to allow any. */
-        '' AS division_ids,
+        '12,11,13,14,19,15,24,21,30,40' AS division_ids,
 
         /* Completed = cad_trip_legs_rev.trip_status in these cad_trip_status
            ids: 4 Complete, 5 Validated, 6 Billed, 7 Closed, 8 No Bill. */
@@ -1386,7 +1391,7 @@ params AS (
            of a facility or pickup ZIP is picked only from these,
            so such calls fall back to a division of this state.
            Leave '' to allow any. */
-        '' AS division_ids,
+        '12,11,13,14,19,15,24,21,30,40' AS division_ids,
 
         /* Completed = cad_trip_legs_rev.trip_status in these cad_trip_status
            ids: 4 Complete, 5 Validated, 6 Billed, 7 Closed, 8 No Bill. */
@@ -1935,7 +1940,7 @@ params AS (
            of a facility or pickup ZIP is picked only from these,
            so such calls fall back to a division of this state.
            Leave '' to allow any. */
-        '' AS division_ids,
+        '12,11,13,14,19,15,24,21,30,40' AS division_ids,
 
         /* Completed = cad_trip_legs_rev.trip_status in these cad_trip_status
            ids: 4 Complete, 5 Validated, 6 Billed, 7 Closed, 8 No Bill. */

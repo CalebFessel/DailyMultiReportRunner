@@ -42,10 +42,14 @@
    this README or any 01-04 file, run `python3 build_run_all.py` so the
    run-all files pick up the change. Don't edit the run-all files by hand.
 
-   The Ohio copy uses the same rules with pickup state `OH`. Until the Ohio
-   division ids are known it lets a call be reported under any division: run
-   `00j_schema_discovery_round10_ohio_divisions.sql`, put the Ohio ids in
-   `STATES` in `build_run_all.py`, and rebuild.
+   The Ohio copy uses the same rules with pickup state `OH` and only Ohio
+   divisions: 12 Cincinnati, 11 Massillon, 13 Columbus, 14 Sandusky, 19
+   Dayton, 15 Toledo, 24 Parma Heights, 21 Shelby, 30 Boardman, 40 Newark.
+   These are the divisions whose units ran Ohio pickups in the last 12
+   months (round 10, `00j`). Parkersburg (92 completed Ohio legs, a WV
+   division), Salem (3, state not confirmed) and a few strays with 6 or
+   fewer are left out, so their Ohio calls fall back to an Ohio division. To
+   change the list, edit `STATES` in `build_run_all.py` and rebuild.
 
 
    FILES

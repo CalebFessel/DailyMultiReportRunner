@@ -4,7 +4,7 @@
 
 Open `BD_DASHBOARD_WV_RUN_ALL.sql` (West Virginia) or `BD_DASHBOARD_OH_RUN_ALL.sql` (Ohio) in MySQL Workbench or any MySQL 8.0+ client and run the whole script. Each one holds this README as a comment, followed by reports 01–04, and returns four result grids in that order. Both are built from the files below by `build_run_all.py`: after changing this README or any 01–04 file, run `python3 build_run_all.py` so the run-all files pick up the change. Don't edit the run-all files by hand.
 
-The Ohio copy uses the same rules with pickup state `OH`. Until the Ohio division ids are known it lets a call be reported under any division: run `00j_schema_discovery_round10_ohio_divisions.sql`, put the Ohio ids in `STATES` in `build_run_all.py`, and rebuild.
+The Ohio copy uses the same rules with pickup state `OH` and only Ohio divisions: 12 Cincinnati, 11 Massillon, 13 Columbus, 14 Sandusky, 19 Dayton, 15 Toledo, 24 Parma Heights, 21 Shelby, 30 Boardman, 40 Newark. These are the divisions whose units ran Ohio pickups in the last 12 months (round 10, `00j`). Parkersburg (92 completed Ohio legs, a WV division), Salem (3, state not confirmed) and a few strays with 6 or fewer are left out, so their Ohio calls fall back to an Ohio division. To change the list, edit `STATES` in `build_run_all.py` and rebuild.
 
 ## Files
 
